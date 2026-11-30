@@ -1,6 +1,6 @@
 [versions]
 accompanist = "0.37.3"
-androidGradlePlugin = "9.5.2"
+androidGradlePlugin = "9.5.3"
 androidJunit5 = "2.0.2"
 androidx-splash = "1.2.0"
 androidx-test-ext-junit = "1.2.1"
