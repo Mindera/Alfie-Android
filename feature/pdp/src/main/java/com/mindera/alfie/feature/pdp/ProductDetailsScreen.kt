@@ -63,6 +63,7 @@ import com.mindera.alfie.designsystem.component.image.ratio.DimensionConstraint.
 import com.mindera.alfie.designsystem.component.image.ratio.Ratio.RATIO3x4
 import com.mindera.alfie.designsystem.component.price.PriceType
 import com.mindera.alfie.designsystem.component.productcard.ProductCard
+import com.mindera.alfie.designsystem.component.productcard.ProductCardType
 import com.mindera.alfie.designsystem.component.shimmer.shimmer
 import com.mindera.alfie.designsystem.component.sizingbutton.SizingButtonProperties
 import com.mindera.alfie.designsystem.component.sizingbutton.SizingButtonState
@@ -84,6 +85,7 @@ import com.mindera.alfie.feature.pdp.model.ProductDetailsSectionItem
 import com.mindera.alfie.feature.pdp.model.ProductDetailsShareInfo
 import com.mindera.alfie.feature.pdp.model.ProductDetailsUI
 import com.mindera.alfie.feature.pdp.model.ProductDetailsUIState
+import com.mindera.alfie.feature.pdp.model.RelatedProductUI
 import com.mindera.alfie.feature.pdp.model.RelatedProductsUIState
 import com.mindera.alfie.feature.pdp.model.ShareEvent
 import com.mindera.alfie.feature.pdp.model.SizeSectionUI
@@ -92,12 +94,16 @@ import com.mindera.alfie.feature.uievent.handleUIEvents
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import com.mindera.alfie.feature.R as FeatureR
 
 /** screen-size/columns — the recommendations grid is two columns at phone width. */
 private const val RELATED_PRODUCTS_COLUMNS = 2
+
+/** Three rows of two, as the design draws the grid. */
+private const val PREVIEW_RELATED_PRODUCTS_COUNT = 6
 
 @Destination(navArgsDelegate = ProductDetailsNavArgs::class)
 @Composable
@@ -566,7 +572,41 @@ private fun PdpScreenPreview() {
                     )
                 )
             ),
-            onEvent = { }
+            onEvent = { },
+            relatedProducts = previewRelatedProducts
         )
     }
 }
+
+/** The whole-screen preview ends with the grid, which can fall below the canvas; this shows it alone. */
+@Preview(showBackground = true)
+@Composable
+private fun PdpRelatedProductsPreview() {
+    Theme {
+        Box(modifier = Modifier.padding(Theme.spacing.spacing16)) {
+            ProductDetailsRelatedProducts(relatedProducts = previewRelatedProducts)
+        }
+    }
+}
+
+private val previewRelatedProducts = RelatedProductsUIState.Loaded(
+    items = List(PREVIEW_RELATED_PRODUCTS_COUNT) { index ->
+        RelatedProductUI(
+            slug = "related-$index",
+            productCardData = ProductCardType.Vertical(
+                image = ImageUI(
+                    images = persistentListOf(
+                        ImageSizeUI.Medium(
+                            url = "https://images.pexels.com/photos/1680172/pexels-photo-1680172.jpeg?auto=compress&cs=tinysrgb&w=600"
+                        )
+                    ),
+                    alt = ""
+                ),
+                brand = "Alfie",
+                name = "Related product ${index + 1}",
+                price = PriceType.Default(price = "£${40 + index * 5}")
+            ),
+            isWishlisted = index == 0
+        )
+    }.toImmutableList()
+)
