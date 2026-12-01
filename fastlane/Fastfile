@@ -16,10 +16,10 @@ platform :android do
       run_unit_tests()
   end
 
+  # Detekt and unit tests moved to ci.yml's unit-tests job (ALFMOB-581); this lane only builds and
+  # uploads, so a PR shows one App Distribution job and two CI jobs instead of triple-checked work.
   desc "Deploy Debug Build"
   lane :deploy_debug do |options|
-    run_detekt()
-    run_unit_tests()
     # Extracting ticket id from branch name to set APK title in Firebase App Distribution
     branch_name = `git rev-parse --abbrev-ref HEAD`.strip
     ticket_id = branch_name.match(/([A-Z]+-\d+)/)[0] rescue "unknown"
