@@ -34,6 +34,20 @@ class ProductListDeeplinksTest {
     }
 
     @Test
+    fun `resolve - WHEN the link uses the plural brands path THEN it opens that brand's PLP`() = runTest {
+        val result = deeplinkHandler.resolve("https://www.alfie.com/brands/boss")
+
+        assertOpensProductList(result, ProductListType.Brand.Slug("boss"))
+    }
+
+    @Test
+    fun `resolve - WHEN the plural brands link has a category THEN it opens the brand's PLP without the category`() = runTest {
+        val result = deeplinkHandler.resolve("https://www.alfie.com/brands/boss/men")
+
+        assertOpensProductList(result, ProductListType.Brand.Slug("boss"))
+    }
+
+    @Test
     fun `resolve - WHEN the link is a top-level category THEN it opens that category's PLP`() = runTest {
         val result = deeplinkHandler.resolve("https://www.alfie.com/designer")
 
