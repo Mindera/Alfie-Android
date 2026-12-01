@@ -46,3 +46,45 @@ _Avoid_: fixture, test product, seed data (in general)
 The app variant the UI journeys run against: debug-derived, never distributed, with analytics and
 crash reporting switched off.
 _Avoid_: test flavour, UI test signal (the iOS mechanism), test mode
+
+### Customers
+
+**Shopper**:
+Anyone using the app, signed in or not.
+_Avoid_: user, visitor
+
+**Customer**:
+A shopper's account at the commerce platform: what a shopper signs in to.
+_Avoid_: account, member, user
+
+**Sign in**:
+The shopper proving on this device that they are a Customer, so the app acts for that Customer.
+_Avoid_: log in, login (except when naming BFF operations)
+
+**Sign out**:
+The shopper ending their sign-in on this device, so the app no longer acts for a Customer.
+_Avoid_: log out, logout (except when naming BFF operations)
+
+**Signed in**:
+The app is acting for a Customer.
+_Avoid_: logged in, authenticated
+
+**Signed out**:
+The app is acting for a shopper with no Customer.
+_Avoid_: logged out, anonymous
+
+**Sign-in expiry**:
+A Customer's sign-in ending without the shopper signing out, because the platform or the BFF ended it.
+_Avoid_: session timeout, forced logout, kicked out
+
+**Sign-in method**:
+How the platform lets a shopper sign in: Password sign-in or Hosted sign-in. The platform decides, not the shopper.
+_Avoid_: login type, auth flow, login flow
+
+**Password sign-in**:
+Signing in by typing an email and password into our own screen.
+_Avoid_: native login, credentials login
+
+**Hosted sign-in**:
+Signing in on the platform's own page, opened in an in-app browser, which hands the shopper back when done.
+_Avoid_: web login, OAuth login, SSO
