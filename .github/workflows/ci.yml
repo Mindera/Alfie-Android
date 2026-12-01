@@ -81,6 +81,17 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Fail with the reason instead of checkout's "Input required and not supplied: token",
+      # so every PR is red with instructions until an admin adds the secret.
+      - name: Check BFF token exists
+        env:
+          BFF_READ_TOKEN: ${{ secrets.BFF_READ_TOKEN }}
+        run: |
+          if [ -z "$BFF_READ_TOKEN" ]; then
+            echo "##[error]The BFF_READ_TOKEN secret is not set. A repo admin must add a fine-grained PAT with Contents: read on Mindera/Alfie-BFF only, named BFF_READ_TOKEN (see #100; ALFMOB-571 later replaces it with the org GitHub App's token)." >&2
+            exit 1
+          fi
+
       # TODO(ALFMOB-571): BFF_READ_TOKEN is a read-only fine-grained PAT stopgap, the
       # same one iOS uses; swap to the org GitHub App's minted token once it exists.
       - name: Checkout Alfie-BFF main
