@@ -45,7 +45,7 @@ class SearchJourneyTest {
     fun searchingOpensAProductPage() {
         launchMainActivity().use {
             openSearch().apply {
-                performTextInput("deliberately-broken-ac5-" + SeedAnchors.SearchTerms.many)
+                performTextInput(SeedAnchors.SearchTerms.many)
                 performImeAction()
             }
 
