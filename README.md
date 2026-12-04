@@ -399,89 +399,43 @@ be configured with our configuration file to follow the same rule set).
 
 ----
 
-### CI
+CI is GitHub Actions (`.github/workflows/`). Gradle steps go through
+[Fastlane](https://fastlane.tools/) lanes (`fastlane/Fastfile`) so the workflows stay responsible
+only for the flows and steps.
 
-----
+### CI — `ci.yml`
 
-#### [Workflows & Pipelines]
+Runs on every PR, in the merge queue, and on pushes to `main` (which warm the Gradle and AVD
+caches). A new PR push cancels the previous run. There are no path filters: the two jobs become
+required checks on `main` (repo ruleset), and a filtered-out required check never reports.
 
-Workflows are a set of steps that can have the usual required actions to run a pipeline such as cloning the branch, restoring cache or deploy run results.
+- [unit-tests]
+    - `Static Code Analysis`: `fastlane static_code_analysis` (detekt)
+    - `Unit Tests`: `fastlane execute_tests` (`testDebugUnitTest`)
 
-It also supports [Fastlane](https://fastlane.tools/) integration where we can set lane calls and pass arguments we might need. This also allows to offset most of the Android specific tasks to Fastlane and keep CI responsible only for the flows and steps.
-
-#### Supported Workflows
-
-- [branch_validation]
-    - `Detekt`: check if linting rules are applied
-    - `Unit Tests`: checks if all modules' tests pass
-
-#### Triggers
-
-Each trigger type requires values that can be set as a regex to match different branch names we want the triggers to take effect. We also need to assign a workflow we want to be run when these are triggered. Three main types of triggers can be set and used:
-
-- `Push`: needs a format for the `push branch` and might be useful to run specific tasks before opening a PR, but currently not being used
-- `Pull Request`: needs a format for `source branch` and the `taget branch` and it will be ran when opening a Pull Request as well as any commit that is pushed afterwards. This is the main trigger being used throughout the development lifecycle and is also enabled for Draft Pull Requests
-- `Tag`: needs a format for the `tag` and will run the associated workflow when a tag is pushed and is currently not being used (review on releases distribution)
-
-#### YAML Configuration
-
-Besides the dashboard UI oriented configuration available, we can also use the more traditional configuration file. This is pushed to the repository and then CI can pick it up and run the pipeline accordingly. This way we have full control of the versioning and it can also go through the normal peer review process as any other change to the project.
-
-The dashboard visual representation and the YAML configuration file are interchangeable so a change in one will be reflected on the other. This offers the flexibility to use the approach that best works for you, keeping in mind that any change still needs to update the configuration file.
-
-One downside is that the YAML file will have the configuration for all the workflows, which can make the file quite busy, so we should put as much tasks in the `Fastfile` as possible, also making us more futureproof in case the CI/CD tool changes.
+- [bff-tests]
+    - Integration suite + UI journeys against the **Mock BFF**, the same run as local:
+      `scripts/run-bff-tests.sh` on the `alfie-bff-tests` AVD (`aosp_atd`, API 34, x86_64 in CI)
+    - checks out `Mindera/Alfie-BFF` `main` with the `BFF_READ_TOKEN` secret (a read-only PAT
+      stopgap pending the org GitHub App, [ALFMOB-571](https://mindera.atlassian.net/browse/ALFMOB-571))
+      and prints the BFF SHA to the job summary
+    - builds the test APKs before the emulator starts (`fastlane bff_test_apks`)
+    - skipped on fork and Dependabot PRs (they get no secrets); they run it in the merge queue
 
 ### CD
 
-----
-
-The Workflows used for CD will be chained with the `branch_validation` workflow and only when it has successfully finished, which means that each workflow will be responsible for its build variant and we can reuse the `branch_validation` workflow for shared tasks we need.
-
-#### Supported Workflows
-
-##### Development Branch
-
-Every time Pull Request is created that does not match a release branch format, it will kick the `delivery_firebase_debug` workflow and distribute it to the `QA` group
-
-- [delivery_firebase_debug]
-    - `Debug Build`: check if build is ran successfully for Debug variant
-    - `Chained workflow`: runs the `branch_validation` workflow before
-    - `trigger`: `pull request` where the source and target branch matches any branch name
-
-##### Master Branch
-
-Every time there is a change pushed into `master` it will kick the `delivery_firebase_debug` workflow and distribute it to the `QA` group
-
-- [delivery_firebase_debug]
-    - `Debug Build`: check if build is ran successfully for Debug variant
-    - `Chained workflow`: runs the `branch_validation` workflow before
-    - `trigger`: `pull request` where the source and target branch matches any branch name
-
-##### Release Branch
-
-The release branch will need to have the format `release/Alfie-M.m.p` and once a Pull Request is created, it will kick the `delivery_firebase_beta` workflow and distribute it to the `Mindera` group
-
-- [delivery_firebase_beta]
-    - `Beta Build`: check if build is ran successfully for Beta variant
-    - `Chained workflow`: runs the `branch_validation` workflow before
-    - `trigger`: `pull request` where the source matches `release/Alfie-M.m.p` and the target branch can be any name
-    - `versions`: will update the name and code versions only once in case the gradle version does not match the branch `M.m.p`
-
-The pushed tag will need to have the format `release-M.m.p` and once pushed, it will kick the `delivery_release` workflow and distribute it to the `Mindera` group
-
-##### Release Tag
-
-- [delivery_release]
-    - `Release Build`: check if build is ran successfully for Release variant
-    - `Chained workflow`: runs the `branch_validation` workflow before
-    - `trigger`: `tag` that needs to be pushed with the format `release-M.m.p`
+- [deploy_debug] (`.github/workflows/deploy_debug.yml`) — on PRs: debug build + Firebase App
+  Distribution to the `testers` group. No validation steps; the gates live in `ci.yml`.
+- [deploy_beta] (`.github/workflows/deploy_beta.yml`) — on pushes to `main`: detekt + unit tests +
+  beta build + Firebase App Distribution to the `Mindera, Alfie` groups.
+- A release workflow isn't wired up yet; the `deploy_release` lane exists in the Fastfile.
 
 #### Firebase App Tester Groups
 
 There are different target audiences depending on the type of build we are distributing:
 
-- `QA`: Quality Assurance team will receive
-- `Mindera`: will include the `QA` group as well as the rest of the internal Mindera product team
+- `testers`: Quality Assurance team will receive (debug builds)
+- `Mindera`: will include the `QA` group as well as the rest of the internal Mindera product team (beta builds)
 - `Alfie`:  Alfie stakeholders
 
 ## Build
