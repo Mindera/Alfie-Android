@@ -14,7 +14,6 @@ import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.productlist.ProductListNavArgs
 import com.mindera.alfie.core.navigation.arguments.wishlist.wishlistNavArgs
 import com.mindera.alfie.domain.UseCaseResult
-import com.mindera.alfie.domain.doOnResult
 import com.mindera.alfie.domain.onSuccess
 import com.mindera.alfie.domain.usecase.productlist.GetPaginatedProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListLayoutModeUseCase

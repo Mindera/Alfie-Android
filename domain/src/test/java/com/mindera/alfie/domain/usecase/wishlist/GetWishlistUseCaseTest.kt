@@ -62,7 +62,6 @@ class GetWishlistUseCaseTest {
 
     @Test
     fun `invoke - returns empty success list when wishlist is empty`() = runTest {
-
         subject()().test {
             assertEquals(UseCaseResult.Success(emptyList()), awaitItem())
             cancelAndIgnoreRemainingEvents()
