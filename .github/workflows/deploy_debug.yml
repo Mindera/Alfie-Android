@@ -1,9 +1,14 @@
-name: PR Validation and Firebase Deployment
+name: Debug Distribution
 
 on:
   pull_request:
     branches:
       - main
+
+# #87: each workflow cancels its in-progress run when the same PR is pushed again.
+concurrency:
+  group: deploy-debug-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   setup_and_deploy:

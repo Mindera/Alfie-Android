@@ -16,6 +16,13 @@ platform :android do
       run_unit_tests()
   end
 
+  # The APKs ci.yml's bff-tests job builds before the emulator starts: the UI-test app, its
+  # instrumented tests, and the integration suite's APK.
+  desc "Build Instrumented Test APKs"
+  lane :bff_test_apks do
+    gradle(task: ":app:assembleUiTest :app:assembleUiTestAndroidTest :integration-test:assembleDebugAndroidTest")
+  end
+
   # Detekt and unit tests moved to ci.yml's unit-tests job (ALFMOB-581); this lane only builds and
   # uploads, so a PR shows one App Distribution job and two CI jobs instead of triple-checked work.
   desc "Deploy Debug Build"
