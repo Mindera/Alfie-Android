@@ -13,8 +13,6 @@ import com.mindera.alfie.core.navigation.Screen
 import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.productlist.ProductListNavArgs
 import com.mindera.alfie.core.navigation.arguments.wishlist.wishlistNavArgs
-import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
-import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import com.mindera.alfie.domain.UseCaseResult
 import com.mindera.alfie.domain.doOnResult
 import com.mindera.alfie.domain.onSuccess
@@ -22,15 +20,12 @@ import com.mindera.alfie.domain.usecase.productlist.GetPaginatedProductListUseCa
 import com.mindera.alfie.domain.usecase.productlist.GetProductListLayoutModeUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.UpdateProductListLayoutModeUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.GetWishlistIdsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.plp.factory.ProductListEntryUIFactory
 import com.mindera.alfie.feature.plp.factory.ProductListUIFactory
 import com.mindera.alfie.feature.plp.model.ProductListEntryUI
 import com.mindera.alfie.feature.plp.model.ProductListEvent
 import com.mindera.alfie.feature.plp.model.ProductListUI
-import com.mindera.alfie.feature.snackbar.ActionToast
+import com.mindera.alfie.feature.snackbar.WishlistFeedback
 import com.mindera.alfie.feature.uievent.UIEventEmitter
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
 import com.mindera.alfie.repository.productlist.model.ProductListFilter
@@ -38,6 +33,7 @@ import com.mindera.alfie.repository.productlist.model.ProductListLayoutMode
 import com.mindera.alfie.repository.productlist.model.ProductListMetadata
 import com.mindera.alfie.repository.productlist.model.ProductListQuerySource
 import com.mindera.alfie.repository.productlist.model.ProductSortOption
+import com.mindera.alfie.repository.wishlist.WishlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,7 +53,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.mindera.alfie.designsystem.R as DesignR
 
 @HiltViewModel
 internal class ProductListViewModel @Inject constructor(
@@ -66,9 +61,7 @@ internal class ProductListViewModel @Inject constructor(
     private val getProductList: GetProductListUseCase,
     private val getProductListLayoutMode: GetProductListLayoutModeUseCase,
     private val updateProductListLayoutMode: UpdateProductListLayoutModeUseCase,
-    private val getWishlistIds: GetWishlistIdsUseCase,
-    private val addToWishlistUseCase: AddToWishlistUseCase,
-    private val removeWishlistUseCase: RemoveFromWishlistUseCase,
+    private val wishlistRepository: WishlistRepository,
     private val productListEntryUIFactory: ProductListEntryUIFactory,
     private val productListUIFactory: ProductListUIFactory,
     uiEventEmitterDelegate: UIEventEmitterDelegate,
@@ -266,47 +259,22 @@ internal class ProductListViewModel @Inject constructor(
 
     private fun collectWishlistIds() {
         viewModelScope.launch {
-            getWishlistIds.invoke().collect {
+            wishlistRepository.getWishlist().collect {
                 _state.update { oldState -> oldState.copy(wishlistIds = it.toSet()) }
             }
         }
     }
 
-    private fun onFavoriteClick(productId: String) {
+    // The heart follows the Wishlist flow, so all that's left here is to confirm the outcome.
+    private fun onFavoriteClick(slug: String) {
         viewModelScope.launch {
-            val wasWishlisted = _state.value.wishlistIds.contains(productId)
-
-            _state.update { oldState ->
-                val updatedIds = if (wasWishlisted) oldState.wishlistIds - productId else oldState.wishlistIds + productId
-                oldState.copy(wishlistIds = updatedIds)
-            }
-
-            val result = if (wasWishlisted) removeWishlistUseCase(productId) else addToWishlistUseCase(productId)
-
-            result.doOnResult(
-                onSuccess = {
-                    showSnackbar(
-                        ActionToast.wishlistUpdated(
-                            context = context,
-                            added = !wasWishlisted,
-                            onViewWishlist = { navigateTo(screen = Screen.Wishlist(args = wishlistNavArgs())) }
-                        )
-                    )
-                },
-                onError = {
-                    _state.update { oldState ->
-                        val revertedIds = if (wasWishlisted) oldState.wishlistIds + productId else oldState.wishlistIds - productId
-                        oldState.copy(wishlistIds = revertedIds)
-                    }
-                    showSnackbar(
-                        SnackbarCustomVisuals.Snackbar(
-                            type = SnackbarType.Error,
-                            message = context.getString(
-                                if (wasWishlisted) DesignR.string.wishlist_error_remove_product else DesignR.string.wishlist_error_add_product
-                            )
-                        )
-                    )
-                }
+            val outcome = wishlistRepository.toggle(slug)
+            showSnackbar(
+                WishlistFeedback.forToggle(
+                    context = context,
+                    outcome = outcome,
+                    onViewWishlist = { navigateTo(screen = Screen.Wishlist(args = wishlistNavArgs())) }
+                )
             )
         }
     }

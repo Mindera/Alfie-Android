@@ -52,8 +52,7 @@ class WishlistJourneyTest {
             composeRule.waitForNode(pdpName and hasNonBlankText(), useUnmergedTree = true)
 
             composeRule.waitForNode(hasTestTag(PDP_WISHLIST_BUTTON)).performScrollTo().performClick()
-            // The toast confirms the save has been written. Leaving the PDP before then would cancel
-            // the write with its ViewModel.
+            // The toast confirms the save has been written, so the Wishlist is sure to hold it.
             composeRule.waitForNode(hasTestTag(WISHLIST_CONFIRMATION))
 
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

@@ -17,9 +17,6 @@ import com.mindera.alfie.domain.doOnResult
 import com.mindera.alfie.domain.usecase.bag.AddToBagUseCase
 import com.mindera.alfie.domain.usecase.product.GetProductUseCase
 import com.mindera.alfie.domain.usecase.product.GetRelatedProductsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.GetWishlistIdsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.mappers.toApiErrorType
 import com.mindera.alfie.feature.mappers.toEventErrorValue
 import com.mindera.alfie.feature.pdp.factory.RelatedProductsUIFactory
@@ -33,8 +30,10 @@ import com.mindera.alfie.feature.pdp.model.RelatedProductsUIState
 import com.mindera.alfie.feature.pdp.model.ShareEvent
 import com.mindera.alfie.feature.pdp.model.SizeUI
 import com.mindera.alfie.feature.snackbar.ActionToast
+import com.mindera.alfie.feature.snackbar.WishlistFeedback
 import com.mindera.alfie.feature.uievent.UIEventEmitter
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
+import com.mindera.alfie.repository.wishlist.WishlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.toImmutableList
@@ -43,16 +42,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.mindera.alfie.designsystem.R as DesignR
 
 @HiltViewModel
 internal class ProductDetailsViewModel @Inject constructor(
     private val addToBagUseCase: AddToBagUseCase,
     private val getProductUseCase: GetProductUseCase,
     private val getRelatedProductsUseCase: GetRelatedProductsUseCase,
-    private val getWishlistIds: GetWishlistIdsUseCase,
-    private val addToWishlistUseCase: AddToWishlistUseCase,
-    private val removeWishlistUseCase: RemoveFromWishlistUseCase,
+    private val wishlistRepository: WishlistRepository,
     private val uiFactory: ProductDetailsUIFactory,
     private val relatedProductsUIFactory: RelatedProductsUIFactory,
     private val analyticsManager: AnalyticsManager,
@@ -225,7 +221,7 @@ internal class ProductDetailsViewModel @Inject constructor(
 
     private fun collectWishlistIds() {
         viewModelScope.launch {
-            getWishlistIds().collect { wishlistIds ->
+            wishlistRepository.getWishlist().collect { wishlistIds ->
                 _wishlistIds.value = wishlistIds
                 _state.update { state ->
                     when (state) {
@@ -253,73 +249,19 @@ internal class ProductDetailsViewModel @Inject constructor(
         }
     }
 
+    // The heart follows the Wishlist flow, so all that's left here is to confirm the outcome. The
+    // loading placeholder has a blank slug, so a tap before the product loads does nothing.
     private fun onFavoriteClick(slug: String) {
+        if (slug.isBlank()) return
         viewModelScope.launch {
-            val wasWishlisted = isWishlisted(slug) ?: return@launch
-
-            setWishlisted(slug, !wasWishlisted)
-
-            val result = if (wasWishlisted) removeWishlistUseCase(slug) else addToWishlistUseCase(slug)
-
-            result.doOnResult(
-                onSuccess = { showWishlistUpdated(added = !wasWishlisted) },
-                onError = {
-                    setWishlisted(slug, wasWishlisted)
-                    showSnackbar(
-                        SnackbarCustomVisuals.Snackbar(
-                            type = SnackbarType.Error,
-                            message = context.getString(
-                                if (wasWishlisted) DesignR.string.wishlist_error_remove_product else DesignR.string.wishlist_error_add_product
-                            )
-                        )
-                    )
-                }
-            )
-        }
-    }
-
-    private fun showWishlistUpdated(added: Boolean) {
-        showSnackbar(
-            ActionToast.wishlistUpdated(
-                context = context,
-                added = added,
-                onViewWishlist = { navigateTo(screen = Screen.Wishlist(args = wishlistNavArgs())) }
-            )
-        )
-    }
-
-    /**
-     * The same slug can be shown by the product itself and by a recommendation card, so the
-     * current flag is read from whichever surface owns it. Null means the slug is on neither,
-     * i.e. there is nothing to toggle.
-     */
-    private fun isWishlisted(slug: String): Boolean? {
-        (_state.value as? Loaded)
-            ?.takeIf { it.details.slug == slug }
-            ?.let { return it.details.isWishlisted }
-
-        return (_relatedProducts.value as? RelatedProductsUIState.Loaded)
-            ?.items
-            ?.firstOrNull { it.slug == slug }
-            ?.isWishlisted
-    }
-
-    /** Optimistic toggle applied to every surface showing [slug]; reverted by the caller on error. */
-    private fun setWishlisted(slug: String, isWishlisted: Boolean) {
-        _state.update { state ->
-            (state as? Loaded)
-                ?.takeIf { it.details.slug == slug }
-                ?.copy(details = state.details.copy(isWishlisted = isWishlisted))
-                ?: state
-        }
-        _relatedProducts.update { related ->
-            (related as? RelatedProductsUIState.Loaded)?.let { loaded ->
-                loaded.copy(
-                    items = loaded.items
-                        .map { if (it.slug == slug) it.copy(isWishlisted = isWishlisted) else it }
-                        .toImmutableList()
+            val outcome = wishlistRepository.toggle(slug)
+            showSnackbar(
+                WishlistFeedback.forToggle(
+                    context = context,
+                    outcome = outcome,
+                    onViewWishlist = { navigateTo(screen = Screen.Wishlist(args = wishlistNavArgs())) }
                 )
-            } ?: related
+            )
         }
     }
 

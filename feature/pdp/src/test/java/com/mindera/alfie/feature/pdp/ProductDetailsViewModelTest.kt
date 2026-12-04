@@ -10,6 +10,7 @@ import com.mindera.alfie.core.navigation.arguments.ProductDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.webview.webViewNavArgs
 import com.mindera.alfie.core.test.CoroutineExtension
+import com.mindera.alfie.core.test.fake.FakeWishlistRepository
 import com.mindera.alfie.core.ui.media.GalleryUI
 import com.mindera.alfie.core.ui.media.image.ImageUI
 import com.mindera.alfie.designsystem.component.price.PriceType
@@ -20,9 +21,6 @@ import com.mindera.alfie.domain.UseCaseResult
 import com.mindera.alfie.domain.usecase.bag.AddToBagUseCase
 import com.mindera.alfie.domain.usecase.product.GetProductUseCase
 import com.mindera.alfie.domain.usecase.product.GetRelatedProductsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.GetWishlistIdsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.pdp.factory.RelatedProductsUIFactory
 import com.mindera.alfie.feature.pdp.model.ProductDetailsEvent
 import com.mindera.alfie.feature.pdp.model.ProductDetailsSectionItem
@@ -64,14 +62,7 @@ internal class ProductDetailsViewModelTest {
     @RelaxedMockK
     private lateinit var addToBagUseCase: AddToBagUseCase
 
-    @RelaxedMockK
-    private lateinit var getWishlistIds: GetWishlistIdsUseCase
-
-    @RelaxedMockK
-    private lateinit var addToWishlistUseCase: AddToWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var removeWishlistUseCase: RemoveFromWishlistUseCase
+    private var wishlist = FakeWishlistRepository()
 
     @RelaxedMockK
     private lateinit var getProductUseCase: GetProductUseCase
@@ -308,7 +299,6 @@ internal class ProductDetailsViewModelTest {
     fun `handleEvent - GIVEN OnFavoriteClick on a recommendation THEN only that card flips`() = runTest {
         coEvery { getRelatedProductsUseCase(any(), any()) } returns UseCaseResult.Success(listOf(mockk(relaxed = true)))
         coEvery { relatedProductsUIFactory(any(), any(), any(), any()) } returns persistentListOf(relatedProduct)
-        coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
         // A real instance, so a flip of the product's own flag would be visible in the state.
         coEvery { productDetailsUIFactory(any(), any()) } returns realProductDetailsUI
         val viewModel = buildViewModel()
@@ -317,13 +307,12 @@ internal class ProductDetailsViewModelTest {
 
         val loaded = assertIs<RelatedProductsUIState.Loaded>(viewModel.relatedProducts.value)
         assertTrue(loaded.items.single().isWishlisted)
-        coVerify { addToWishlistUseCase(relatedProduct.slug) }
+        assertEquals(listOf(relatedProduct.slug), wishlist.wishlist)
         assertFalse(assertIs<ProductDetailsUIState.Data.Loaded>(viewModel.state.value).details.isWishlisted)
     }
 
     @Test
     fun `handleEvent - GIVEN OnFavoriteClick WHEN it succeeds THEN a toast links to the Wishlist`() = runTest {
-        coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
         coEvery { productDetailsUIFactory(any(), any()) } returns realProductDetailsUI
         val viewModel = buildViewModel()
 
@@ -335,6 +324,19 @@ internal class ProductDetailsViewModelTest {
             assertIs<Screen.Wishlist>((awaitItem() as UIEvent.Base.NavigateToScreen).screen)
             cancelAndConsumeRemainingEvents()
         }
+    }
+
+    @Test
+    fun `handleEvent - GIVEN the product is Wishlisted WHEN OnFavoriteClick THEN it is removed`() = runTest {
+        wishlist = FakeWishlistRepository(realProductDetailsUI.slug)
+        coEvery { productDetailsUIFactory(any(), any()) } returns realProductDetailsUI
+        val viewModel = buildViewModel()
+        assertTrue(assertIs<ProductDetailsUIState.Data.Loaded>(viewModel.state.value).details.isWishlisted)
+
+        viewModel.handleEvent(ProductDetailsEvent.OnFavoriteClick(realProductDetailsUI.slug))
+
+        assertFalse(assertIs<ProductDetailsUIState.Data.Loaded>(viewModel.state.value).details.isWishlisted)
+        assertEquals(emptyList(), wishlist.wishlist)
     }
 
     @Test
@@ -357,30 +359,30 @@ internal class ProductDetailsViewModelTest {
     }
 
     @Test
-    fun `handleEvent - GIVEN OnFavoriteClick on a recommendation WHEN it fails THEN the card reverts`() = runTest {
+    fun `handleEvent - GIVEN OnFavoriteClick WHEN the write fails THEN the card is unchanged and an error shows`() = runTest {
         coEvery { getRelatedProductsUseCase(any(), any()) } returns UseCaseResult.Success(listOf(mockk(relaxed = true)))
         coEvery { relatedProductsUIFactory(any(), any(), any(), any()) } returns persistentListOf(relatedProduct)
-        coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Error(mockk(relaxed = true))
-        every { productDetailsUI.slug } returns "main-product-slug"
+        wishlist.failWrites = true
         val viewModel = buildViewModel()
 
-        viewModel.handleEvent(ProductDetailsEvent.OnFavoriteClick(relatedProduct.slug))
+        viewModel.uiEvent.test {
+            viewModel.handleEvent(ProductDetailsEvent.OnFavoriteClick(relatedProduct.slug))
 
+            val snackbar = assertIs<SnackbarCustomVisuals.Snackbar>((awaitItem() as UIEvent.Base.ShowSnackbar).visuals)
+            assertEquals(SnackbarType.Error, snackbar.type)
+            cancelAndConsumeRemainingEvents()
+        }
         val loaded = assertIs<RelatedProductsUIState.Loaded>(viewModel.relatedProducts.value)
         assertFalse(loaded.items.single().isWishlisted)
     }
 
     @Test
-    fun `handleEvent - GIVEN OnFavoriteClick for an unknown slug THEN nothing is toggled`() = runTest {
-        coEvery { getRelatedProductsUseCase(any(), any()) } returns UseCaseResult.Success(listOf(mockk(relaxed = true)))
-        coEvery { relatedProductsUIFactory(any(), any(), any(), any()) } returns persistentListOf(relatedProduct)
-        every { productDetailsUI.slug } returns "main-product-slug"
+    fun `handleEvent - GIVEN the product is still loading WHEN OnFavoriteClick THEN nothing is Wishlisted`() = runTest {
         val viewModel = buildViewModel()
 
-        viewModel.handleEvent(ProductDetailsEvent.OnFavoriteClick("slug-on-no-surface"))
+        viewModel.handleEvent(ProductDetailsEvent.OnFavoriteClick(ProductDetailsUIFactory.LOADING.slug))
 
-        coVerify(exactly = 0) { addToWishlistUseCase(any()) }
-        coVerify(exactly = 0) { removeWishlistUseCase(any()) }
+        assertEquals(emptyList(), wishlist.wishlist)
     }
 
     @Test
@@ -404,9 +406,7 @@ internal class ProductDetailsViewModelTest {
         addToBagUseCase = addToBagUseCase,
         getProductUseCase = getProductUseCase,
         getRelatedProductsUseCase = getRelatedProductsUseCase,
-        getWishlistIds = getWishlistIds,
-        addToWishlistUseCase = addToWishlistUseCase,
-        removeWishlistUseCase = removeWishlistUseCase,
+        wishlistRepository = wishlist,
         uiFactory = productDetailsUIFactory,
         relatedProductsUIFactory = relatedProductsUIFactory,
         analyticsManager = analyticsManager,

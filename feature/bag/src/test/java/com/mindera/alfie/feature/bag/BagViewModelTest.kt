@@ -3,6 +3,7 @@ package com.mindera.alfie.feature.bag
 import android.content.Context
 import app.cash.turbine.test
 import com.mindera.alfie.core.test.CoroutineExtension
+import com.mindera.alfie.core.test.fake.FakeWishlistRepository
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import com.mindera.alfie.domain.UseCaseResult
@@ -11,7 +12,6 @@ import com.mindera.alfie.domain.usecase.bag.GetBagUseCase
 import com.mindera.alfie.domain.usecase.bag.RefreshBagUseCase
 import com.mindera.alfie.domain.usecase.bag.RemoveFromBagUseCase
 import com.mindera.alfie.domain.usecase.product.GetProductUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
 import com.mindera.alfie.feature.uievent.UIEvent
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
 import com.mindera.alfie.repository.bag.Bag
@@ -48,8 +48,7 @@ internal class BagViewModelTest {
     @RelaxedMockK
     private lateinit var getProductUseCase: GetProductUseCase
 
-    @RelaxedMockK
-    private lateinit var addToWishlistUseCase: AddToWishlistUseCase
+    private val wishlist = FakeWishlistRepository()
 
     @RelaxedMockK
     private lateinit var uiEventEmitterDelegate: UIEventEmitterDelegate
@@ -239,19 +238,45 @@ internal class BagViewModelTest {
         viewModel.onSaveClicked(bagLines[0])
         delay(300)
 
-        coVerify(exactly = 1) { addToWishlistUseCase("123456-product") }
+        assertEquals(listOf("123456-product"), wishlist.wishlist)
         coVerify(exactly = 0) { removeFromBagUseCase(any()) }
+    }
+
+    @Test
+    fun `onSaveClicked - WHEN the product is already Wishlisted THEN it stays Wishlisted`() = runTest {
+        val wishlisted = FakeWishlistRepository("123456-product")
+        val viewModel = buildViewModel(wishlistRepository = wishlisted)
+
+        viewModel.onSaveClicked(bagLines[0])
+        delay(300)
+
+        assertEquals(listOf("123456-product"), wishlisted.wishlist)
+    }
+
+    @Test
+    fun `onSaveClicked - WHEN the save fails THEN an error shows`() = runTest {
+        wishlist.failWrites = true
+        val viewModel = buildViewModel(emitter = UIEventEmitterDelegate())
+
+        viewModel.uiEvent.test {
+            viewModel.onSaveClicked(bagLines[0])
+
+            val visuals = (awaitItem() as UIEvent.Base.ShowSnackbar).visuals
+            assertEquals(SnackbarType.Error, assertIs<SnackbarCustomVisuals.Snackbar>(visuals).type)
+            cancelAndConsumeRemainingEvents()
+        }
     }
 
     // The snackbar tests need the events the delegate actually emits, so they pass a real one.
     private fun buildViewModel(
-        emitter: UIEventEmitterDelegate = uiEventEmitterDelegate
+        emitter: UIEventEmitterDelegate = uiEventEmitterDelegate,
+        wishlistRepository: FakeWishlistRepository = wishlist
     ) = BagViewModel(
         getBagUseCase = getBagUseCase,
         refreshBagUseCase = refreshBagUseCase,
         removeFromBagUseCase = removeFromBagUseCase,
         addToBagUseCase = addToBagUseCase,
-        addToWishlistUseCase = addToWishlistUseCase,
+        wishlistRepository = wishlistRepository,
         getProductUseCase = getProductUseCase,
         bagUiFactory = BagUiFactory(),
         context = context,
