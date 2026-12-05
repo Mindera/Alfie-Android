@@ -15,6 +15,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapLatest
 import javax.inject.Inject
 
+/**
+ * The Wishlisted products, loaded again whenever the Wishlist changes.
+ *
+ * A product that fails to load is left out, so one bad product doesn't hide the rest. Only when
+ * every product fails is the result an error, so the screen can offer a retry rather than show an
+ * empty Wishlist the shopper knows isn't empty.
+ */
 class GetWishlistUseCase @Inject constructor(
     private val wishlistRepository: WishlistRepository,
     private val productRepository: ProductRepository,
@@ -25,15 +32,19 @@ class GetWishlistUseCase @Inject constructor(
     operator fun invoke(): Flow<UseCaseResult<List<Product>>> =
         wishlistRepository
             .getWishlist()
-            .mapLatest { ids ->
-                coroutineScope {
-                    val results = ids
+            .mapLatest { slugs ->
+                val results = coroutineScope {
+                    slugs
                         .map { slug -> async(dispatcherProvider.io()) { productRepository.getProduct(handle = slug) } }
                         .awaitAll()
+                }
+                val products = results.filterIsInstance<RepositoryResult.Success<Product>>().map { it.data }
+                val firstError = results.filterIsInstance<RepositoryResult.Error>().firstOrNull()
 
-                    UseCaseResult.Success(
-                        results.filterIsInstance<RepositoryResult.Success<Product>>().map { it.data }
-                    )
+                if (products.isEmpty() && firstError != null) {
+                    UseCaseResult.Error(firstError.errorResult)
+                } else {
+                    UseCaseResult.Success(products)
                 }
             }
 }

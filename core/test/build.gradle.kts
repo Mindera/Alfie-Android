@@ -12,6 +12,7 @@ android {
 dependencies {
     implementation(project(ProjectModule.coreCommons))
     implementation(project(ProjectModule.debug))
+    implementation(project(ProjectModule.repository))
 
     implementation(libs.coroutines.test)
     implementation(libs.kotlin.serialization)

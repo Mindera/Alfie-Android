@@ -6,13 +6,12 @@ import app.cash.turbine.test
 import com.mindera.alfie.core.navigation.Screen
 import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.test.CoroutineExtension
+import com.mindera.alfie.core.test.fake.FakeWishlistRepository
 import com.mindera.alfie.core.ui.event.ClickEventOneArg
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import com.mindera.alfie.domain.UseCaseResult
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
 import com.mindera.alfie.domain.usecase.wishlist.GetWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.uievent.UIEvent
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
 import com.mindera.alfie.feature.wishlist.WishlistUIFactory
@@ -20,7 +19,6 @@ import com.mindera.alfie.feature.wishlist.WishlistUiState
 import com.mindera.alfie.feature.wishlist.WishlistViewModel
 import com.mindera.alfie.repository.product.model.Product
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
@@ -40,11 +38,7 @@ internal class WishlistViewModelTest {
     @RelaxedMockK
     private lateinit var getWishlistUseCase: GetWishlistUseCase
 
-    @RelaxedMockK
-    private lateinit var removeFromWishlistUseCase: RemoveFromWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var addToWishlistUseCase: AddToWishlistUseCase
+    private val wishlist = FakeWishlistRepository(products.first().slug)
 
     @RelaxedMockK
     private lateinit var wishlistUiFactory: WishlistUIFactory
@@ -161,7 +155,6 @@ internal class WishlistViewModelTest {
             val onRemoveClickSlot = slot<ClickEventOneArg<Product>>()
             coEvery { getWishlistUseCase() } returns flow { emit(UseCaseResult.Success(products)) }
             every { wishlistUiFactory(products, capture(onRemoveClickSlot), any(), any()) } returns wishListProductUi
-            coEvery { removeFromWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
             val emitter = UIEventEmitterDelegate()
             val viewModel = buildViewModel(buildSavedStateHandle(), emitter)
 
@@ -170,7 +163,7 @@ internal class WishlistViewModelTest {
 
                 val visuals = (awaitItem() as UIEvent.Base.ShowSnackbar).visuals
                 assertIs<SnackbarCustomVisuals.Toast>(visuals)
-                coVerify(exactly = 1) { removeFromWishlistUseCase(product.slug) }
+                assertEquals(emptyList(), wishlist.wishlist)
                 cancelAndConsumeRemainingEvents()
             }
         }
@@ -182,8 +175,6 @@ internal class WishlistViewModelTest {
             val onRemoveClickSlot = slot<ClickEventOneArg<Product>>()
             coEvery { getWishlistUseCase() } returns flow { emit(UseCaseResult.Success(products)) }
             every { wishlistUiFactory(products, capture(onRemoveClickSlot), any(), any()) } returns wishListProductUi
-            coEvery { removeFromWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
-            coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
             val emitter = UIEventEmitterDelegate()
             val viewModel = buildViewModel(buildSavedStateHandle(), emitter)
 
@@ -191,7 +182,7 @@ internal class WishlistViewModelTest {
                 onRemoveClickSlot.captured(product)
                 (awaitItem() as UIEvent.Base.ShowSnackbar).visuals.onActionClick()
 
-                coVerify(exactly = 1) { addToWishlistUseCase(product.slug) }
+                assertEquals(listOf(product.slug), wishlist.wishlist)
                 expectNoEvents()
                 cancelAndConsumeRemainingEvents()
             }
@@ -203,7 +194,7 @@ internal class WishlistViewModelTest {
             val onRemoveClickSlot = slot<ClickEventOneArg<Product>>()
             coEvery { getWishlistUseCase() } returns flow { emit(UseCaseResult.Success(products)) }
             every { wishlistUiFactory(products, capture(onRemoveClickSlot), any(), any()) } returns wishListProductUi
-            coEvery { removeFromWishlistUseCase(any()) } returns UseCaseResult.Error(mockk())
+            wishlist.failWrites = true
             val emitter = UIEventEmitterDelegate()
             val viewModel = buildViewModel(buildSavedStateHandle(), emitter)
 
@@ -221,14 +212,14 @@ internal class WishlistViewModelTest {
             val onRemoveClickSlot = slot<ClickEventOneArg<Product>>()
             coEvery { getWishlistUseCase() } returns flow { emit(UseCaseResult.Success(products)) }
             every { wishlistUiFactory(products, capture(onRemoveClickSlot), any(), any()) } returns wishListProductUi
-            coEvery { removeFromWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
-            coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Error(mockk())
             val emitter = UIEventEmitterDelegate()
             val viewModel = buildViewModel(buildSavedStateHandle(), emitter)
 
             viewModel.uiEvent.test {
                 onRemoveClickSlot.captured(products.first())
-                (awaitItem() as UIEvent.Base.ShowSnackbar).visuals.onActionClick()
+                val undoToast = (awaitItem() as UIEvent.Base.ShowSnackbar).visuals
+                wishlist.failWrites = true
+                undoToast.onActionClick()
 
                 assertEquals(SnackbarType.Error, assertIs<SnackbarCustomVisuals.Snackbar>((awaitItem() as UIEvent.Base.ShowSnackbar).visuals).type)
                 cancelAndConsumeRemainingEvents()
@@ -261,8 +252,7 @@ internal class WishlistViewModelTest {
         emitter: UIEventEmitterDelegate = uiEventEmitterDelegate
     ) = WishlistViewModel(
         getWishlistUseCase = getWishlistUseCase,
-        removeFromWishlist = removeFromWishlistUseCase,
-        addToWishlist = addToWishlistUseCase,
+        wishlistRepository = wishlist,
         wishlistUiFactory = wishlistUiFactory,
         context = context,
         savedStateHandle = savedStateHandle,
