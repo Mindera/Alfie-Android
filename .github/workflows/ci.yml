@@ -1,0 +1,215 @@
+# The CI gates: fastlane static analysis and unit tests, and the instrumented
+# suites against the Mock BFF (scripts/run-bff-tests.sh). Both job names will be
+# required checks on main's ruleset (#101), and the merge queue will wait on both
+# — so there are deliberately no path filters: a filtered-out required check never
+# reports, and the queue would hang. See #100 (ALFMOB-581) and the spec #79.
+#
+# Dependabot and fork PRs get no Actions secrets, so their bff-tests skips on
+# the PR (a skipped check passes) and runs in the merge queue, which has them.
+
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  merge_group:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Pin the JDK instead of using the runner default: ubuntu-latest moved to an image whose
+      # default JDK is 25, newer than what this project is built with. 21 matches the other workflows.
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Caches are written on push-to-main runs and read by PR and queue runs.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: 3.3
+          bundler-cache: true
+
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: echo "${GOOGLE_SERVICES_JSON}" > app/src/google-services.json
+
+      - name: Static Code Analysis
+        run: bundle exec fastlane static_code_analysis
+
+      - name: Unit Tests
+        run: bundle exec fastlane execute_tests
+
+  bff-tests:
+    # Dependabot and fork PRs get no Actions secrets, so they can't check out the
+    # private Alfie-BFF. They skip here and are tested in the merge queue instead,
+    # which runs with full secrets. Keying the Dependabot half on github.actor (not
+    # the branch) means a person pushing to a Dependabot branch still runs the job.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ALFIE_BFF_PATH: ${{ github.workspace }}/Alfie-BFF
+      # The AVD spec the runner script enforces: alfie-bff-tests, aosp_atd, API 34,
+      # x86_64 (the CI host ABI; the script picks arm64-v8a on Apple Silicon locally).
+      AVD_NAME: alfie-bff-tests
+      AVD_API_LEVEL: "34"
+      AVD_TARGET: aosp_atd
+      AVD_ARCH: x86_64
+      EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Fail with the reason instead of checkout's "Input required and not supplied: token",
+      # so every PR is red with instructions until an admin adds the secret.
+      - name: Check BFF Token Exists
+        env:
+          BFF_READ_TOKEN: ${{ secrets.BFF_READ_TOKEN }}
+        run: |
+          if [ -z "$BFF_READ_TOKEN" ]; then
+            echo "##[error]The BFF_READ_TOKEN secret is not set. A repo admin must add a fine-grained PAT with Contents: read on Mindera/Alfie-BFF only, named BFF_READ_TOKEN (see #100; ALFMOB-571 later replaces it with the org GitHub App's token)." >&2
+            exit 1
+          fi
+
+      # TODO(ALFMOB-571): BFF_READ_TOKEN is a read-only fine-grained PAT stopgap, the
+      # same one iOS uses; swap to the org GitHub App's minted token once it exists.
+      - name: Checkout Alfie-BFF Main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Alfie-BFF
+          ref: main
+          token: ${{ secrets.BFF_READ_TOKEN }}
+          path: Alfie-BFF
+          persist-credentials: false
+
+      - name: Report BFF Commit
+        run: |
+          echo "Mock BFF: \`$GITHUB_REPOSITORY_OWNER/Alfie-BFF@$(git -C "$ALFIE_BFF_PATH" rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: yarn
+          cache-dependency-path: Alfie-BFF/yarn.lock
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: 3.3
+          bundler-cache: true
+
+      - name: Cache BFF node_modules
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: Alfie-BFF/node_modules
+          key: bff-node-modules-${{ runner.os }}-${{ hashFiles('Alfie-BFF/yarn.lock') }}
+
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: echo "${GOOGLE_SERVICES_JSON}" > app/src/google-services.json
+
+      # Build before the emulator starts, so the emulator never waits on a build.
+      - name: Build Test APKs
+        run: bundle exec fastlane bff_test_apks
+
+      # android-emulator-runner needs hardware acceleration on ubuntu-latest.
+      - name: Enable KVM Group Perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # actions/cache never overwrites an existing key, so the manual -v1 suffix is
+      # what rotates the snapshot: bump it (or add the emulator/system-image version)
+      # when a stale snapshot stops loading and runs fall back to cold boots.
+      - name: Restore AVD Snapshot
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.AVD_NAME }}-api${{ env.AVD_API_LEVEL }}-${{ env.AVD_ARCH }}-v1
+
+      # Cache miss: boot once with saving enabled, so the action's shutdown writes the
+      # snapshot into the restored-into ~/.android/avd that the cache step then saves.
+      - name: Generate AVD Snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        timeout-minutes: 30
+        with:
+          api-level: ${{ env.AVD_API_LEVEL }}
+          target: ${{ env.AVD_TARGET }}
+          arch: ${{ env.AVD_ARCH }}
+          avd-name: ${{ env.AVD_NAME }}
+          force-avd-creation: false
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          disable-animations: false
+          script: echo "Generated AVD snapshot for caching."
+
+      - name: Run BFF Tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        timeout-minutes: 30
+        with:
+          api-level: ${{ env.AVD_API_LEVEL }}
+          target: ${{ env.AVD_TARGET }}
+          arch: ${{ env.AVD_ARCH }}
+          avd-name: ${{ env.AVD_NAME }}
+          force-avd-creation: false
+          # -no-snapshot-save: boot from the cached snapshot, but leave nothing the tests
+          # did behind in it. The runner script finds this AVD already running and reuses it.
+          emulator-options: ${{ env.EMULATOR_OPTIONS }} -no-snapshot-save
+          disable-animations: true
+          script: scripts/run-bff-tests.sh
+
+      - name: Upload BFF Log And Test Results
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bff-test-results
+          path: |
+            build/bff-tests/bff.log
+            integration-test/build/outputs/androidTest-results/connected/debug/
+            app/build/outputs/androidTest-results/connected/uiTest/
+            */build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 7

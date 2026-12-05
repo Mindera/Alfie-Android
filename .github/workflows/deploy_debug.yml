@@ -1,9 +1,14 @@
-name: PR Validation and Firebase Deployment
+name: Debug Distribution
 
 on:
   pull_request:
     branches:
       - main
+
+# #87: each workflow cancels its in-progress run when the same PR is pushed again.
+concurrency:
+  group: deploy-debug-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   setup_and_deploy:
@@ -13,8 +18,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pin the JDK instead of using the runner default: ubuntu-latest moved to an image whose
-      # default JDK is 25, which detekt 1.23 rejects (--jvm-target accepts up to 22). 21 matches
-      # the JDK the dependency-submission workflow builds with.
+      # default JDK is 25, newer than what this project is built with. 21 matches the other
+      # workflows (detekt and unit tests live in ci.yml's unit-tests job since ALFMOB-581).
       - name: Set up JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -22,7 +27,7 @@ jobs:
           java-version: "21"
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: 3.3
           bundler-cache: true
