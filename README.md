@@ -98,7 +98,7 @@ Apollo Kotlin generates Kotlin code automatically on build. Generated classes la
 Two **instrumented** suites run against the **Mock BFF**. Neither is part of `testDebugUnitTest`.
 
 - **`integration`**: the `:integration-test` module, a real `ApolloClient` covering `productList`,
-  `productDetails` and `searchProducts`.
+  `productDetails`, `relatedProducts` and `searchProducts`.
 - **`ui`**: the UI journeys in `app/src/androidTest`, run on the **UI test build** (below).
 
 One command runs both:
