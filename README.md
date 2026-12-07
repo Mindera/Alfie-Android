@@ -416,9 +416,10 @@ required checks on `main` (repo ruleset), and a filtered-out required check neve
 - [bff-tests]
     - Integration suite + UI journeys against the **Mock BFF**, the same run as local:
       `scripts/run-bff-tests.sh` on the `alfie-bff-tests` AVD (`aosp_atd`, API 34, x86_64 in CI)
-    - checks out `Mindera/Alfie-BFF` `main` with the `BFF_READ_TOKEN` secret (a read-only PAT
-      stopgap pending the org GitHub App, [ALFMOB-571](https://mindera.atlassian.net/browse/ALFMOB-571))
-      and prints the BFF SHA to the job summary
+    - checks out `Mindera/Alfie-BFF` `main` with the `BFF_READ_TOKEN` secret (a read-only,
+      expiring PAT; the org GitHub App and Dependabot coverage are follow-up
+      [ALFMOB-621](https://mindera.atlassian.net/browse/ALFMOB-621)) and prints the BFF SHA to the
+      job summary
     - builds the test APKs before the emulator starts (`fastlane bff_test_apks`)
     - skipped on fork and Dependabot PRs (they get no secrets); they run it in the merge queue
 
