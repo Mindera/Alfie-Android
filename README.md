@@ -406,7 +406,7 @@ only for the flows and steps.
 ### CI — `ci.yml`
 
 Runs on every PR, in the merge queue, and on pushes to `main` (which warm the Gradle and AVD
-caches). A new PR push cancels the previous run. There are no path filters: the two jobs become
+caches). A new PR push cancels the previous run. There are no path filters: the two jobs are
 required checks on `main` (repo ruleset), and a filtered-out required check never reports.
 
 - [unit-tests]
