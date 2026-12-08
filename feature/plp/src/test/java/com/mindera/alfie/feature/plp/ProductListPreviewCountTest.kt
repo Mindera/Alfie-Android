@@ -6,14 +6,12 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.testing.asPagingSourceFactory
 import com.mindera.alfie.core.navigation.arguments.productlist.ProductListType
+import com.mindera.alfie.core.test.fake.FakeWishlistRepository
 import com.mindera.alfie.domain.UseCaseResult
 import com.mindera.alfie.domain.usecase.productlist.GetPaginatedProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListLayoutModeUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.UpdateProductListLayoutModeUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.GetWishlistIdsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.plp.factory.ProductListEntryUIFactory
 import com.mindera.alfie.feature.plp.factory.ProductListUIFactory
 import com.mindera.alfie.feature.plp.model.ProductListEvent
@@ -77,14 +75,7 @@ class ProductListPreviewCountTest {
     @RelaxedMockK
     private lateinit var uiEventEmitterDelegate: UIEventEmitterDelegate
 
-    @RelaxedMockK
-    private lateinit var addToWishlistUseCase: AddToWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var removeFromWishlistUseCase: RemoveFromWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var getWishlistIdsUseCase: GetWishlistIdsUseCase
+    private val wishlist = FakeWishlistRepository()
 
     @RelaxedMockK
     private lateinit var context: Context
@@ -195,9 +186,7 @@ class ProductListPreviewCountTest {
         productListEntryUIFactory = entryUiFactory,
         productListUIFactory = productListUIFactory,
         uiEventEmitterDelegate = uiEventEmitterDelegate,
-        addToWishlistUseCase = addToWishlistUseCase,
-        removeWishlistUseCase = removeFromWishlistUseCase,
-        getWishlistIds = getWishlistIdsUseCase,
+        wishlistRepository = wishlist,
         context = context
     )
 }

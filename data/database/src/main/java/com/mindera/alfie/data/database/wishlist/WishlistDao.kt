@@ -13,8 +13,11 @@ interface WishlistDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addToWishlist(product: WishlistEntity)
 
-    @Query("DELETE FROM wishlist WHERE id = :productId")
-    suspend fun removeFromWishlist(productId: String)
+    @Query("DELETE FROM wishlist WHERE id = :slug")
+    suspend fun removeFromWishlist(slug: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM wishlist WHERE id = :slug)")
+    suspend fun isWishlisted(slug: String): Boolean
 
     @Query("SELECT * FROM wishlist")
     fun getWishlistIds(): Flow<List<WishlistEntity>>

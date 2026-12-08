@@ -13,15 +13,17 @@ import com.mindera.alfie.domain.usecase.bag.GetBagUseCase
 import com.mindera.alfie.domain.usecase.bag.RefreshBagUseCase
 import com.mindera.alfie.domain.usecase.bag.RemoveFromBagUseCase
 import com.mindera.alfie.domain.usecase.product.GetProductUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
 import com.mindera.alfie.feature.bag.BagUiState.Data.Loading
 import com.mindera.alfie.feature.bag.models.BagContentUi
 import com.mindera.alfie.feature.snackbar.ActionToast
+import com.mindera.alfie.feature.snackbar.WishlistFeedback
 import com.mindera.alfie.feature.uievent.UIEventEmitter
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
 import com.mindera.alfie.repository.bag.Bag
 import com.mindera.alfie.repository.bag.BagLine
 import com.mindera.alfie.repository.product.model.Product
+import com.mindera.alfie.repository.wishlist.WishlistOutcome
+import com.mindera.alfie.repository.wishlist.WishlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.toImmutableList
@@ -33,7 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.mindera.alfie.designsystem.R as DesignR
 
 @HiltViewModel
 internal class BagViewModel @Inject constructor(
@@ -41,7 +42,7 @@ internal class BagViewModel @Inject constructor(
     private val refreshBagUseCase: RefreshBagUseCase,
     private val removeFromBagUseCase: RemoveFromBagUseCase,
     private val addToBagUseCase: AddToBagUseCase,
-    private val addToWishlistUseCase: AddToWishlistUseCase,
+    private val wishlistRepository: WishlistRepository,
     private val getProductUseCase: GetProductUseCase,
     private val bagUiFactory: BagUiFactory,
     @ApplicationContext private val context: Context,
@@ -188,31 +189,21 @@ internal class BagViewModel @Inject constructor(
      */
     internal fun onSaveClicked(line: BagLine) {
         viewModelScope.launch {
+            // A line without a slug can't be Wishlisted, so it fails like any other save.
             val slug = line.slug
             if (slug == null) {
-                showSaveError()
+                showSnackbar(WishlistFeedback.error(context, WishlistOutcome.FailedToAdd))
                 return@launch
             }
-            addToWishlistUseCase(slug).doOnResult(
-                onSuccess = {
-                    showSnackbar(
-                        SnackbarCustomVisuals.Snackbar(
-                            type = SnackbarType.Success,
-                            message = context.getString(R.string.bag_item_saved)
-                        )
+            when (val outcome = wishlistRepository.add(slug)) {
+                is WishlistOutcome.Failed -> showSnackbar(WishlistFeedback.error(context, outcome))
+                else -> showSnackbar(
+                    SnackbarCustomVisuals.Snackbar(
+                        type = SnackbarType.Success,
+                        message = context.getString(R.string.bag_item_saved)
                     )
-                },
-                onError = { showSaveError() }
-            )
+                )
+            }
         }
-    }
-
-    private fun showSaveError() {
-        showSnackbar(
-            SnackbarCustomVisuals.Snackbar(
-                type = SnackbarType.Error,
-                message = context.getString(DesignR.string.wishlist_error_add_product)
-            )
-        )
     }
 }

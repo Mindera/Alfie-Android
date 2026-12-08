@@ -25,6 +25,15 @@ _Avoid_: server bag, remote bag
 The identifier that ties a device to its Cart. Whoever holds it can read and change that Cart.
 _Avoid_: cart token, cart key, bag id
 
+**Wishlist**:
+The products a shopper has saved for later, kept on this device and keyed by product slug. It holds
+products, not variants: saving a Bag line Wishlists its product.
+_Avoid_: favourites, saved items, wish list
+
+**Wishlisted**:
+A product that is on the Wishlist. Toggling a Wishlisted product removes it.
+_Avoid_: favourited, liked, saved
+
 ### Test backends and builds
 
 **Mock BFF**:

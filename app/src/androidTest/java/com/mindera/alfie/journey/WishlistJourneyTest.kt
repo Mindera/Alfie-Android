@@ -11,7 +11,6 @@ import com.mindera.alfie.core.ui.test.PDP_PRODUCT_NAME
 import com.mindera.alfie.core.ui.test.PDP_WISHLIST_BUTTON
 import com.mindera.alfie.core.ui.test.PRODUCT_CARD
 import com.mindera.alfie.core.ui.test.PRODUCT_WISHLIST_BUTTON
-import com.mindera.alfie.core.ui.test.WISHLIST_CONFIRMATION
 import com.mindera.alfie.core.ui.test.WISHLIST_EMPTY_STATE
 import com.mindera.alfie.core.ui.test.WISHLIST_TAB
 import com.mindera.alfie.uitest.EnUsLocaleRule
@@ -51,11 +50,9 @@ class WishlistJourneyTest {
             // toggle does nothing until then.
             composeRule.waitForNode(pdpName and hasNonBlankText(), useUnmergedTree = true)
 
+            // Back straight after the tap: the write runs in the app-wide scope, so closing the PDP
+            // mid-write must not lose the save.
             composeRule.waitForNode(hasTestTag(PDP_WISHLIST_BUTTON)).performScrollTo().performClick()
-            // The toast confirms the save has been written. Leaving the PDP before then would cancel
-            // the write with its ViewModel.
-            composeRule.waitForNode(hasTestTag(WISHLIST_CONFIRMATION))
-
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             composeRule.waitUntil("the PDP to close", UI_TIMEOUT_MILLIS) {
                 !composeRule.exists(pdpName, useUnmergedTree = true)

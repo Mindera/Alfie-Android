@@ -7,18 +7,16 @@ import androidx.lifecycle.viewModelScope
 import com.mindera.alfie.core.navigation.Screen
 import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.wishlist.WishlistNavArgs
-import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
-import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import com.mindera.alfie.domain.UseCaseResult
-import com.mindera.alfie.domain.doOnResult
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
 import com.mindera.alfie.domain.usecase.wishlist.GetWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.snackbar.ActionToast
+import com.mindera.alfie.feature.snackbar.WishlistFeedback
 import com.mindera.alfie.feature.uievent.UIEventEmitter
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
 import com.mindera.alfie.feature.wishlist.WishlistUiState.Data.Loading
 import com.mindera.alfie.repository.product.model.Product
+import com.mindera.alfie.repository.wishlist.WishlistOutcome
+import com.mindera.alfie.repository.wishlist.WishlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -27,13 +25,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.mindera.alfie.designsystem.R as DesignR
 
 @HiltViewModel
 class WishlistViewModel @Inject constructor(
     private val getWishlistUseCase: GetWishlistUseCase,
-    private val removeFromWishlist: RemoveFromWishlistUseCase,
-    private val addToWishlist: AddToWishlistUseCase,
+    private val wishlistRepository: WishlistRepository,
     private val wishlistUiFactory: WishlistUIFactory,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
@@ -52,8 +48,8 @@ class WishlistViewModel @Inject constructor(
         getWishlistList()
     }
 
-    fun onNavigateToProductDetails(productId: String) {
-        navigateTo(screen = Screen.ProductDetails(args = productDetailsNavArgs(handle = productId)))
+    fun onNavigateToProductDetails(slug: String) {
+        navigateTo(screen = Screen.ProductDetails(args = productDetailsNavArgs(handle = slug)))
     }
 
     /** Re-runs the wishlist load after an error. */
@@ -89,12 +85,10 @@ class WishlistViewModel @Inject constructor(
      */
     private fun onRemoveClicked(product: Product) {
         viewModelScope.launch {
-            removeFromWishlist(product.slug).doOnResult(
-                onSuccess = {
-                    showSnackbar(ActionToast.removed(context = context, onUndo = { undoRemove(product) }))
-                },
-                onError = { showError(DesignR.string.wishlist_error_remove_product) }
-            )
+            when (val outcome = wishlistRepository.remove(product.slug)) {
+                is WishlistOutcome.Failed -> showSnackbar(WishlistFeedback.error(context, outcome))
+                else -> showSnackbar(ActionToast.removed(context = context, onUndo = { undoRemove(product) }))
+            }
         }
     }
 
@@ -102,19 +96,8 @@ class WishlistViewModel @Inject constructor(
     // where it was — there is no requirement for undo to preserve the position.
     private fun undoRemove(product: Product) {
         viewModelScope.launch {
-            addToWishlist(product.slug).doOnResult(
-                onSuccess = { },
-                onError = { showError(DesignR.string.wishlist_error_add_product) }
-            )
+            val outcome = wishlistRepository.add(product.slug)
+            if (outcome is WishlistOutcome.Failed) showSnackbar(WishlistFeedback.error(context, outcome))
         }
-    }
-
-    private fun showError(message: Int) {
-        showSnackbar(
-            SnackbarCustomVisuals.Snackbar(
-                type = SnackbarType.Error,
-                message = context.getString(message)
-            )
-        )
     }
 }

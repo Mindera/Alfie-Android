@@ -11,15 +11,14 @@ import com.mindera.alfie.core.navigation.Screen
 import com.mindera.alfie.core.navigation.arguments.productDetailsNavArgs
 import com.mindera.alfie.core.navigation.arguments.productlist.ProductListType
 import com.mindera.alfie.core.test.CoroutineExtension
+import com.mindera.alfie.core.test.fake.FakeWishlistRepository
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
+import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import com.mindera.alfie.domain.UseCaseResult
 import com.mindera.alfie.domain.usecase.productlist.GetPaginatedProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListLayoutModeUseCase
 import com.mindera.alfie.domain.usecase.productlist.GetProductListUseCase
 import com.mindera.alfie.domain.usecase.productlist.UpdateProductListLayoutModeUseCase
-import com.mindera.alfie.domain.usecase.wishlist.AddToWishlistUseCase
-import com.mindera.alfie.domain.usecase.wishlist.GetWishlistIdsUseCase
-import com.mindera.alfie.domain.usecase.wishlist.RemoveFromWishlistUseCase
 import com.mindera.alfie.feature.plp.factory.ProductListEntryUIFactory
 import com.mindera.alfie.feature.plp.factory.ProductListUIFactory
 import com.mindera.alfie.feature.plp.model.ProductListEvent
@@ -75,14 +74,7 @@ class ProductListViewModelTest {
     @RelaxedMockK
     private lateinit var uiEventEmitterDelegate: UIEventEmitterDelegate
 
-    @RelaxedMockK
-    private lateinit var addToWishlistUseCase: AddToWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var removeFromWishlistUseCase: RemoveFromWishlistUseCase
-
-    @RelaxedMockK
-    private lateinit var getWishlistIdsUseCase: GetWishlistIdsUseCase
+    private var wishlist = FakeWishlistRepository()
 
     @RelaxedMockK
     private lateinit var context: Context
@@ -349,7 +341,6 @@ class ProductListViewModelTest {
     fun `onFavoriteClick - WHEN adding succeeds THEN a toast links to the Wishlist`() = runTest {
         val onFavoriteClick = slot<() -> Unit>()
         coEvery { entryUiFactory(products[0], capture(onFavoriteClick), any()) } returns productsVerticalUI[0]
-        coEvery { addToWishlistUseCase(any()) } returns UseCaseResult.Success(Unit)
         val viewModel = buildViewModel(emitter = UIEventEmitterDelegate())
         viewModel.productPager.asSnapshot()
 
@@ -361,6 +352,39 @@ class ProductListViewModelTest {
             assertIs<Screen.Wishlist>((awaitItem() as UIEvent.Base.NavigateToScreen).screen)
             cancelAndConsumeRemainingEvents()
         }
+    }
+
+    @Test
+    fun `onFavoriteClick - WHEN the product is Wishlisted THEN it is removed and the state follows`() = runTest {
+        wishlist = FakeWishlistRepository(products[0].slug)
+        val onFavoriteClick = slot<() -> Unit>()
+        coEvery { entryUiFactory(products[0], capture(onFavoriteClick), any()) } returns productsVerticalUI[0]
+        val viewModel = buildViewModel(emitter = UIEventEmitterDelegate())
+        viewModel.productPager.asSnapshot()
+        assertEquals(setOf(products[0].slug), viewModel.state.value.wishlistedSlugs)
+
+        onFavoriteClick.captured()
+
+        assertEquals(emptyList(), wishlist.wishlist)
+        assertEquals(emptySet(), viewModel.state.value.wishlistedSlugs)
+    }
+
+    @Test
+    fun `onFavoriteClick - WHEN the write fails THEN an error shows and the state is unchanged`() = runTest {
+        wishlist.failWrites = true
+        val onFavoriteClick = slot<() -> Unit>()
+        coEvery { entryUiFactory(products[0], capture(onFavoriteClick), any()) } returns productsVerticalUI[0]
+        val viewModel = buildViewModel(emitter = UIEventEmitterDelegate())
+        viewModel.productPager.asSnapshot()
+
+        viewModel.uiEvent.test {
+            onFavoriteClick.captured()
+
+            val snackbar = assertIs<SnackbarCustomVisuals.Snackbar>((awaitItem() as UIEvent.Base.ShowSnackbar).visuals)
+            assertEquals(SnackbarType.Error, snackbar.type)
+            cancelAndConsumeRemainingEvents()
+        }
+        assertEquals(emptySet(), viewModel.state.value.wishlistedSlugs)
     }
 
     private fun buildViewModel(
@@ -375,9 +399,7 @@ class ProductListViewModelTest {
         productListEntryUIFactory = entryUiFactory,
         productListUIFactory = productListUIFactory,
         uiEventEmitterDelegate = emitter,
-        addToWishlistUseCase = addToWishlistUseCase,
-        removeWishlistUseCase = removeFromWishlistUseCase,
-        getWishlistIds = getWishlistIdsUseCase,
+        wishlistRepository = wishlist,
         context = context
     )
 }

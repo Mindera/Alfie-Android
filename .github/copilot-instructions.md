@@ -67,7 +67,8 @@ class GetBrandsUseCase @Inject constructor(
 - **Location**: `feature/<feature-name>/src/main/java/com/mindera/alfie/feature/`
 - **Pattern**: MVVM with Jetpack Compose
 - **State Management**: Use `StateFlow` for observable state
-- **Dependencies**: Inject use cases via Hilt
+- **Dependencies**: Inject use cases via Hilt. Inject a repository directly only when a use case
+  would just pass its calls through (e.g. `WishlistRepository`)
 
 **Feature Module Components**:
 - **ViewModels**: `@HiltViewModel` classes managing screen state
@@ -692,7 +693,7 @@ Use this checklist for systematic feature implementation:
 4. ✅ **Create Mappers** in `data/src/main/java/.../mapper/`
 5. ✅ **Create Service** in `data/src/main/java/.../service/`
 6. ✅ **Implement Repository** in `data/src/main/java/.../repository/`
-7. ✅ **Create Use Cases** in `domain/src/main/java/.../usecase/`
+7. ✅ **Create Use Cases** in `domain/src/main/java/.../usecase/` (only where they add logic over the repository)
 8. ✅ **Register in DI**: Add Hilt bindings in modules
 9. ✅ **Create UI Models** in `feature/<feature>/model/`
 10. ✅ **Create UI Factory** in `feature/<feature>/<Feature>UIFactory.kt`
@@ -808,7 +809,7 @@ ticket-ID format applies to human-authored commits.
 
 ## Things to AVOID
 
-❌ Access repositories directly from ViewModels (use Use Cases)  
+❌ Access repositories directly from ViewModels when a use case adds logic (pass-through use cases aren't required)  
 ❌ Hardcode user-facing strings (use string resources)  
 ❌ Put business logic in Composables or ViewModels (use Use Cases in Domain layer)  
 ❌ Add Android dependencies to Domain layer  
@@ -929,7 +930,7 @@ Alfie-Android/
 
 ### 🔴 Critical (Block Merge)
 
-- ViewModels accessing repositories directly (must use Use Cases)
+- ViewModels accessing repositories directly where a use case adds logic (pass-through use cases aren't required)
 - Hardcoded user-facing strings
 - Android dependencies in Domain layer
 - Business logic in Composables or ViewModels
