@@ -1,6 +1,6 @@
 # The CI gates: fastlane static analysis and unit tests, and the instrumented
-# suites against the Mock BFF (scripts/run-bff-tests.sh). Both job names will be
-# required checks on main's ruleset (#101), and the merge queue will wait on both
+# suites against the Mock BFF (scripts/run-bff-tests.sh). Both job names are
+# required checks on main's ruleset (#101), and the merge queue waits on both
 # — so there are deliberately no path filters: a filtered-out required check never
 # reports, and the queue would hang. See #100 (ALFMOB-581) and the spec #79.
 #
@@ -95,12 +95,16 @@ jobs:
           BFF_READ_TOKEN: ${{ secrets.BFF_READ_TOKEN }}
         run: |
           if [ -z "$BFF_READ_TOKEN" ]; then
-            echo "##[error]The BFF_READ_TOKEN secret is not set. A repo admin must add a fine-grained PAT with Contents: read on Mindera/Alfie-BFF only, named BFF_READ_TOKEN (see #100; ALFMOB-571 later replaces it with the org GitHub App's token)." >&2
+            echo "##[error]The BFF_READ_TOKEN secret is not set. A repo admin must add a fine-grained PAT with Contents: read on Mindera/Alfie-BFF only, named BFF_READ_TOKEN (see #100)." >&2
             exit 1
           fi
 
-      # TODO(ALFMOB-571): BFF_READ_TOKEN is a read-only fine-grained PAT stopgap, the
-      # same one iOS uses; swap to the org GitHub App's minted token once it exists.
+      # BFF_READ_TOKEN is a read-only fine-grained PAT (Contents: read on Alfie-BFF
+      # only), the same stopgap iOS uses. It expires: an expired PAT fails this checkout
+      # with an auth error, so rotate it and update the secret.
+      # TODO(ALFMOB-621): an org GitHub App's minted token would remove the expiry. The
+      # same credential as a Dependabot secret, plus dropping the github.actor guard on
+      # this job's `if:`, lets bff-tests run on Dependabot PRs.
       - name: Checkout Alfie-BFF Main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
