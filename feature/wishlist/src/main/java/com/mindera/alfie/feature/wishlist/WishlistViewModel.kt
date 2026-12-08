@@ -48,8 +48,8 @@ class WishlistViewModel @Inject constructor(
         getWishlistList()
     }
 
-    fun onNavigateToProductDetails(productId: String) {
-        navigateTo(screen = Screen.ProductDetails(args = productDetailsNavArgs(handle = productId)))
+    fun onNavigateToProductDetails(slug: String) {
+        navigateTo(screen = Screen.ProductDetails(args = productDetailsNavArgs(handle = slug)))
     }
 
     /** Re-runs the wishlist load after an error. */
@@ -86,8 +86,8 @@ class WishlistViewModel @Inject constructor(
     private fun onRemoveClicked(product: Product) {
         viewModelScope.launch {
             when (val outcome = wishlistRepository.remove(product.slug)) {
-                WishlistOutcome.Removed -> showSnackbar(ActionToast.removed(context = context, onUndo = { undoRemove(product) }))
-                else -> WishlistFeedback.error(context, outcome)?.let { showSnackbar(it) }
+                is WishlistOutcome.Failed -> showSnackbar(WishlistFeedback.error(context, outcome))
+                else -> showSnackbar(ActionToast.removed(context = context, onUndo = { undoRemove(product) }))
             }
         }
     }
@@ -96,7 +96,8 @@ class WishlistViewModel @Inject constructor(
     // where it was — there is no requirement for undo to preserve the position.
     private fun undoRemove(product: Product) {
         viewModelScope.launch {
-            WishlistFeedback.error(context, wishlistRepository.add(product.slug))?.let { showSnackbar(it) }
+            val outcome = wishlistRepository.add(product.slug)
+            if (outcome is WishlistOutcome.Failed) showSnackbar(WishlistFeedback.error(context, outcome))
         }
     }
 }

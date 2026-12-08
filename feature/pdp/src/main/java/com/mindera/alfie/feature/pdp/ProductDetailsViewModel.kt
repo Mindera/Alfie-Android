@@ -63,7 +63,7 @@ internal class ProductDetailsViewModel @Inject constructor(
     private val _relatedProducts = MutableStateFlow<RelatedProductsUIState>(RelatedProductsUIState.Loading)
     val relatedProducts = _relatedProducts.asStateFlow()
 
-    private val _wishlistIds = MutableStateFlow<List<String>>(emptyList())
+    private val _wishlistedSlugs = MutableStateFlow<List<String>>(emptyList())
 
     private val args: ProductDetailsNavArgs = savedStateHandle.navArgs()
     private val handle = args.handle
@@ -71,7 +71,7 @@ internal class ProductDetailsViewModel @Inject constructor(
     private val preselectedVariantId = args.variantId
 
     init {
-        collectWishlistIds()
+        collectWishlist()
         loadDetails()
         loadRelatedProducts()
     }
@@ -101,7 +101,7 @@ internal class ProductDetailsViewModel @Inject constructor(
                     val shopUI = uiFactory(product = it, preselectedVariantId = preselectedVariantId)
                     _state.value = Loaded(
                         details = shopUI.copy(
-                            isWishlisted = _wishlistIds.value.contains(shopUI.slug)
+                            isWishlisted = _wishlistedSlugs.value.contains(shopUI.slug)
                         )
                     )
                 },
@@ -130,7 +130,7 @@ internal class ProductDetailsViewModel @Inject constructor(
                 onSuccess = { entries ->
                     val items = relatedProductsUIFactory(
                         entries = entries,
-                        wishlistedSlugs = _wishlistIds.value,
+                        wishlistedSlugs = _wishlistedSlugs.value,
                         onProductClick = ::navigateToProduct,
                         onFavoriteClick = ::onFavoriteClick
                     )
@@ -219,16 +219,16 @@ internal class ProductDetailsViewModel @Inject constructor(
         }
     }
 
-    private fun collectWishlistIds() {
+    private fun collectWishlist() {
         viewModelScope.launch {
-            wishlistRepository.getWishlist().collect { wishlistIds ->
-                _wishlistIds.value = wishlistIds
+            wishlistRepository.getWishlist().collect { wishlistedSlugs ->
+                _wishlistedSlugs.value = wishlistedSlugs
                 _state.update { state ->
                     when (state) {
                         is Loaded -> {
                             state.copy(
                                 details = state.details.copy(
-                                    isWishlisted = wishlistIds.contains(state.details.slug)
+                                    isWishlisted = wishlistedSlugs.contains(state.details.slug)
                                 )
                             )
                         }
@@ -240,7 +240,7 @@ internal class ProductDetailsViewModel @Inject constructor(
                     (related as? RelatedProductsUIState.Loaded)?.let { loaded ->
                         loaded.copy(
                             items = loaded.items
-                                .map { it.copy(isWishlisted = wishlistIds.contains(it.slug)) }
+                                .map { it.copy(isWishlisted = wishlistedSlugs.contains(it.slug)) }
                                 .toImmutableList()
                         )
                     } ?: related
@@ -249,8 +249,7 @@ internal class ProductDetailsViewModel @Inject constructor(
         }
     }
 
-    // The heart follows the Wishlist flow, so all that's left here is to confirm the outcome. The
-    // loading placeholder has a blank slug, so a tap before the product loads does nothing.
+    // The loading placeholder has a blank slug, so a tap before the product loads does nothing.
     private fun onFavoriteClick(slug: String) {
         if (slug.isBlank()) return
         viewModelScope.launch {

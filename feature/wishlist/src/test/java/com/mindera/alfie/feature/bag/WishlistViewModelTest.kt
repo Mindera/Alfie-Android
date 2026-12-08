@@ -87,15 +87,15 @@ internal class WishlistViewModelTest {
         }
 
     @Test
-    fun `WHEN onNavigateToProductDetails is called THEN navigates to ProductDetails screen with the correct productId`() =
+    fun `WHEN onNavigateToProductDetails is called THEN navigates to ProductDetails screen with the correct slug`() =
         runTest {
             val savedStateHandle = buildSavedStateHandle()
-            val productId = "123456"
-            val expected = Screen.ProductDetails(args = productDetailsNavArgs(handle = productId))
+            val slug = "123456"
+            val expected = Screen.ProductDetails(args = productDetailsNavArgs(handle = slug))
 
             val viewModel = buildViewModel(savedStateHandle)
 
-            viewModel.onNavigateToProductDetails(productId)
+            viewModel.onNavigateToProductDetails(slug)
 
             viewModel.run {
                 verify { navigateTo(screen = expected) }

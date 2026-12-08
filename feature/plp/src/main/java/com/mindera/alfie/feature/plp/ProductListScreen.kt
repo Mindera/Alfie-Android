@@ -221,7 +221,7 @@ private fun ProductListGrid(
                     item?.let { entry ->
                         ProductCard(
                             productCardType = entry.productCardData,
-                            isWishlisted = state.wishlistIds.contains(entry.slug)
+                            isWishlisted = state.wishlistedSlugs.contains(entry.slug)
                         )
                     }
                 }

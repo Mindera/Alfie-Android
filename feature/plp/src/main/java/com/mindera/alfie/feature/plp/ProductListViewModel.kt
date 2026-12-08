@@ -106,7 +106,7 @@ internal class ProductListViewModel @Inject constructor(
 
     init {
         collectPaginatedProductList()
-        collectWishlistIds()
+        collectWishlist()
         checkLayoutModePreference()
         collectPreviewResultCount()
     }
@@ -256,15 +256,14 @@ internal class ProductListViewModel @Inject constructor(
         }
     }
 
-    private fun collectWishlistIds() {
+    private fun collectWishlist() {
         viewModelScope.launch {
             wishlistRepository.getWishlist().collect {
-                _state.update { oldState -> oldState.copy(wishlistIds = it.toSet()) }
+                _state.update { oldState -> oldState.copy(wishlistedSlugs = it.toSet()) }
             }
         }
     }
 
-    // The heart follows the Wishlist flow, so all that's left here is to confirm the outcome.
     private fun onFavoriteClick(slug: String) {
         viewModelScope.launch {
             val outcome = wishlistRepository.toggle(slug)

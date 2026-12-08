@@ -190,16 +190,19 @@ internal class BagViewModel @Inject constructor(
     internal fun onSaveClicked(line: BagLine) {
         viewModelScope.launch {
             // A line without a slug can't be Wishlisted, so it fails like any other save.
-            val outcome = line.slug?.let { wishlistRepository.add(it) } ?: WishlistOutcome.FailedToAdd
-            if (outcome == WishlistOutcome.Added) {
-                showSnackbar(
+            val slug = line.slug
+            if (slug == null) {
+                showSnackbar(WishlistFeedback.error(context, WishlistOutcome.FailedToAdd))
+                return@launch
+            }
+            when (val outcome = wishlistRepository.add(slug)) {
+                is WishlistOutcome.Failed -> showSnackbar(WishlistFeedback.error(context, outcome))
+                else -> showSnackbar(
                     SnackbarCustomVisuals.Snackbar(
                         type = SnackbarType.Success,
                         message = context.getString(R.string.bag_item_saved)
                     )
                 )
-            } else {
-                WishlistFeedback.error(context, outcome)?.let { showSnackbar(it) }
             }
         }
     }

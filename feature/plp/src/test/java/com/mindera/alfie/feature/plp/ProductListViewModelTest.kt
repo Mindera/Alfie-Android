@@ -361,12 +361,12 @@ class ProductListViewModelTest {
         coEvery { entryUiFactory(products[0], capture(onFavoriteClick), any()) } returns productsVerticalUI[0]
         val viewModel = buildViewModel(emitter = UIEventEmitterDelegate())
         viewModel.productPager.asSnapshot()
-        assertEquals(setOf(products[0].slug), viewModel.state.value.wishlistIds)
+        assertEquals(setOf(products[0].slug), viewModel.state.value.wishlistedSlugs)
 
         onFavoriteClick.captured()
 
         assertEquals(emptyList(), wishlist.wishlist)
-        assertEquals(emptySet(), viewModel.state.value.wishlistIds)
+        assertEquals(emptySet(), viewModel.state.value.wishlistedSlugs)
     }
 
     @Test
@@ -384,7 +384,7 @@ class ProductListViewModelTest {
             assertEquals(SnackbarType.Error, snackbar.type)
             cancelAndConsumeRemainingEvents()
         }
-        assertEquals(emptySet(), viewModel.state.value.wishlistIds)
+        assertEquals(emptySet(), viewModel.state.value.wishlistedSlugs)
     }
 
     private fun buildViewModel(

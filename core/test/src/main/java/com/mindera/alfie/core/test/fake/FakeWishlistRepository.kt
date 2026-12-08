@@ -17,7 +17,6 @@ class FakeWishlistRepository(vararg wishlisted: String) : WishlistRepository {
 
     var failWrites = false
 
-    /** The current Wishlist, for assertions. */
     val wishlist: List<String> get() = slugs.value
 
     override fun getWishlist(): Flow<List<String>> = slugs

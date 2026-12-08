@@ -9,10 +9,6 @@ import com.mindera.alfie.designsystem.R as DesignR
 /** What the shopper is shown after a Wishlist write, so the copy is the same on every screen. */
 object WishlistFeedback {
 
-    /**
-     * Confirms a toggle from a product card or the PDP: the Wishlist toast when it worked, the
-     * error when it didn't.
-     */
     fun forToggle(
         context: Context,
         outcome: WishlistOutcome,
@@ -20,15 +16,13 @@ object WishlistFeedback {
     ): SnackbarCustomVisuals = when (outcome) {
         WishlistOutcome.Added -> ActionToast.wishlistUpdated(context = context, added = true, onViewWishlist = onViewWishlist)
         WishlistOutcome.Removed -> ActionToast.wishlistUpdated(context = context, added = false, onViewWishlist = onViewWishlist)
-        WishlistOutcome.FailedToAdd, WishlistOutcome.FailedToRemove -> requireNotNull(error(context, outcome))
+        is WishlistOutcome.Failed -> error(context, outcome)
     }
 
-    /** The error for a failed write, or null when the write worked. */
-    fun error(context: Context, outcome: WishlistOutcome): SnackbarCustomVisuals.Snackbar? {
-        val message = when (outcome) {
+    fun error(context: Context, failed: WishlistOutcome.Failed): SnackbarCustomVisuals.Snackbar {
+        val message = when (failed) {
             WishlistOutcome.FailedToAdd -> DesignR.string.wishlist_error_add_product
             WishlistOutcome.FailedToRemove -> DesignR.string.wishlist_error_remove_product
-            WishlistOutcome.Added, WishlistOutcome.Removed -> return null
         }
         return SnackbarCustomVisuals.Snackbar(type = SnackbarType.Error, message = context.getString(message))
     }
