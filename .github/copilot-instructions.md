@@ -756,28 +756,20 @@ Use this checklist for systematic feature implementation:
 
 ## CI/CD
 
-### Workflows
+**CI** (`ci.yml`, runs on all PRs, in the merge queue, and on pushes to `main`):
+- `unit-tests`: detekt + unit tests through fastlane
+- `bff-tests`: integration suite + UI journeys against the Mock BFF
+  (`scripts/run-bff-tests.sh` on the `alfie-bff-tests` AVD); skipped on fork and
+  Dependabot PRs, which get it in the merge queue instead
 
-**Branch Validation** (runs on all PRs):
-- Detekt linting
-- Unit tests
-- Build verification
-
-**Debug Distribution** (runs on PRs and develop):
-- Branch validation
+**Debug Distribution** (`deploy_debug.yml`, runs on PRs):
 - Debug build
-- Firebase App Distribution to QA group
+- Firebase App Distribution to the testers group
+- No validation steps: the gates live in `ci.yml`
 
-**Beta Distribution** (runs on release branches):
-- Branch validation
-- Beta build  
-- Firebase App Distribution to Mindera group
-- Version update if needed
-
-**Release Distribution** (runs on release tags):
-- Branch validation
-- Release build
-- Firebase App Distribution
+**Beta Distribution** (`deploy_beta.yml`, runs on pushes to `main`):
+- Detekt + unit tests + beta build
+- Firebase App Distribution to the Mindera and Alfie groups
 
 ### Branch Strategy
 
