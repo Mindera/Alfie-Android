@@ -93,19 +93,23 @@ CI needs no key of its own for the Mock BFF: `ci.yml` makes a throwaway one per 
 from the `ALFIE_BFF_API_KEY_PREPROD` and `ALFIE_BFF_API_KEY_PROD` repository secrets. To issue or
 rotate a key, see the BFF's README, "BFF authentication".
 
-#### Updating GraphQL schemas via introspection
+#### Updating the GraphQL schema
 
-Run these Gradle tasks to pull the latest schema from a running local server:
+Run this when a new operation needs fields the committed schema doesn't have yet. Introspection sends
+no API key, so start the BFF with auth off, on the port the task expects:
 
 ```bash
-# Legacy schema
-./gradlew :network:downloadLegacyApolloSchemaFromIntrospection
+cd ../Alfie-BFF && PORT=4000 yarn start:mock
+```
 
-# New BFF schema
+Then, from this repo:
+
+```bash
 ./gradlew :network:downloadBffApolloSchemaFromIntrospection
 ```
 
-This overwrites `network/src/main/graphql/schema-legacy.graphqls` and `schema-new.graphqls` respectively. Commit the updated schema file after running.
+This reads `http://localhost:4000/graphql` and overwrites `network/src/main/graphql/schema-new.graphqls`.
+Commit the updated schema file with the operation that needs it.
 
 #### Adding new GraphQL operations
 
