@@ -23,7 +23,7 @@ android {
         versionName = findProperty("versionName") as? String? ?: versionNameConfig
 
         manifestPlaceholders["prod_host"] = Environment.Prod.webHost
-        setEnvironmentsFields()
+        setEnvironmentsFields(project)
 
         // Only the UI test build skips the startup screen and its loaders.
         buildConfigField("boolean", "SKIP_STARTUP_SCREEN", "false")

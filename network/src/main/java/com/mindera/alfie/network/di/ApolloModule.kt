@@ -6,6 +6,7 @@ import com.apollographql.apollo.network.http.LoggingInterceptor.Level.BODY
 import com.apollographql.apollo.network.okHttpClient
 import com.mindera.alfie.core.environment.EnvironmentManager
 import com.mindera.alfie.debug.interceptor.DebugInterceptors
+import com.mindera.alfie.network.interceptor.AuthorizationInterceptor
 import com.mindera.alfie.network.interceptor.NetworkStatusInterceptor
 import com.mindera.alfie.network.interceptor.RetryApolloInterceptor
 import dagger.Module
@@ -48,13 +49,16 @@ internal object ApolloModule {
         okHttpClient: OkHttpClient,
         networkStatusInterceptor: NetworkStatusInterceptor,
         retryInterceptor: RetryApolloInterceptor
-    ) = ApolloClient.Builder()
-        .serverUrl(environmentManager.graphQLUrl())
-        .okHttpClient(okHttpClient)
-        .addHttpInterceptor(LoggingInterceptor(level = BODY))
-        .addInterceptor(networkStatusInterceptor)
-        .addInterceptor(retryInterceptor)
-        .build()
-
-    private fun EnvironmentManager.graphQLUrl() = runBlocking { current().graphQLUrl }
+    ): ApolloClient {
+        val environment = runBlocking { environmentManager.current() }
+        return ApolloClient.Builder()
+            .serverUrl(environment.graphQLUrl)
+            .okHttpClient(okHttpClient)
+            // Logging comes first, so it logs each request before the API key is added to it.
+            .addHttpInterceptor(LoggingInterceptor(level = BODY))
+            .addHttpInterceptor(AuthorizationInterceptor(apiKey = environment.apiKey))
+            .addInterceptor(networkStatusInterceptor)
+            .addInterceptor(retryInterceptor)
+            .build()
+    }
 }
