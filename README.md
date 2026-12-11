@@ -19,7 +19,9 @@ network_security_config.xml:
 
 ### Agent skills
 
-The `mattpocock-skills` plugin is pinned in `.claude/settings.json`. Trust the folder in Claude Code,
+Start agent sessions in [Alfie-Home](https://github.com/Mindera/Alfie-Home), which carries the
+team's skills for every coding agent. For a Claude Code session started in this repo instead, the
+`mattpocock-skills` plugin is pinned in `.claude/settings.json`. Trust the folder in Claude Code,
 then install it once per checkout (a version bump is a change to its `"ref"`):
 
 ```bash
