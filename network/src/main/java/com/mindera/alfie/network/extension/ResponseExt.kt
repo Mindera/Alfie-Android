@@ -4,8 +4,10 @@ import com.apollographql.apollo.api.AnyAdapter
 import com.apollographql.apollo.api.ApolloResponse
 import com.apollographql.apollo.api.CustomScalarAdapters
 import com.apollographql.apollo.api.Operation
+import com.apollographql.apollo.api.http.HttpHeader
 import com.apollographql.apollo.api.json.jsonReader
 import com.apollographql.apollo.exception.ApolloHttpException
+import com.apollographql.apollo.network.http.HttpInfo
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_BAD_REQUEST
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_CONFLICT
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_METHOD_NOT_ALLOWED
@@ -32,6 +34,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 private const val HTTP_ERROR_NUMBER_CUTOFF = 3
+private const val HTTP_SUCCESS_MIN_CODE = 200
+private const val HTTP_SUCCESS_MAX_CODE = 299
 private const val HTTP_CLIENT_ERROR_MIN_CODE = 400
 private const val HTTP_CLIENT_ERROR_MAX_CODE = 499
 private const val HTTP_SERVER_ERROR_MIN_CODE = 500
@@ -48,34 +52,44 @@ fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
     }
     exception is ApolloHttpException -> {
         val httpException = exception as ApolloHttpException
-        val retryAfter = httpException.headers
-            .firstOrNull { it.name.equals(RETRY_AFTER_HEADER, ignoreCase = true) }
-            ?.value
-            ?.toLongOrNull()
-            ?.seconds
         mapException(
             code = httpException.statusCode,
             message = httpException.message.orEmpty(),
-            retryAfter = retryAfter,
-            extensions = BffErrorExtensions.from(httpException.body)
+            retryAfter = httpException.headers.retryAfter(),
+            extensions = BffErrorExtensions.fromErrorBody(httpException.body)
         )
     }
     else -> {
         val firstError = errors?.first()
         val errorMessage = firstError?.message.orEmpty()
-        val extractedCode = errorMessage.filter(Char::isDigit)
-        val errorCode = if (extractedCode.isNotEmpty()) {
-            extractedCode.take(HTTP_ERROR_NUMBER_CUTOFF).toInt()
-        } else {
-            INTERNAL_HTTP_ERROR.code
-        }
+        // A GraphQL error response can still come with a non-2xx status: the BFF answers its
+        // session codes with 401 and too many sign-in attempts with 429, and Apollo parses them
+        // because they are `application/graphql-response+json`. That status wins over the message.
+        val httpInfo = executionContext[HttpInfo]
+        val httpErrorCode = httpInfo?.statusCode?.takeUnless { it in HTTP_SUCCESS_MIN_CODE..HTTP_SUCCESS_MAX_CODE }
         mapException(
-            code = errorCode,
+            code = httpErrorCode ?: errorMessage.errorCodeFromDigits(),
             message = errorMessage,
+            retryAfter = httpInfo?.headers?.retryAfter(),
             extensions = BffErrorExtensions.from(firstError?.extensions)
         )
     }
 }
+
+private fun String.errorCodeFromDigits(): Int {
+    val extractedCode = filter(Char::isDigit)
+    return if (extractedCode.isNotEmpty()) {
+        extractedCode.take(HTTP_ERROR_NUMBER_CUTOFF).toInt()
+    } else {
+        INTERNAL_HTTP_ERROR.code
+    }
+}
+
+private fun List<HttpHeader>.retryAfter(): Duration? =
+    firstOrNull { it.name.equals(RETRY_AFTER_HEADER, ignoreCase = true) }
+        ?.value
+        ?.toLongOrNull()
+        ?.seconds
 
 /** The BFF's `extensions.code` and `extensions.status` on the first GraphQL error. */
 private data class BffErrorExtensions(val code: String?, val status: Int?) {
@@ -94,7 +108,7 @@ private data class BffErrorExtensions(val code: String?, val status: Int?) {
          * extensions are read from it. A body that isn't one carries no extensions. The body is
          * always closed.
          */
-        fun from(body: BufferedSource?): BffErrorExtensions = body?.use {
+        fun fromErrorBody(body: BufferedSource?): BffErrorExtensions = body?.use {
             runCatching {
                 val response = AnyAdapter.fromJson(it.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
                 val firstError = (response?.get(ERRORS) as? List<*>)?.firstOrNull() as? Map<*, *>
@@ -114,7 +128,12 @@ private fun mapException(
     val extensionCode = extensions.code
     val extensionStatus = extensions.status
     return when (code) {
-        INTERNAL_HTTP_ERROR.code -> NetworkException(code, message, extensionCode, extensionStatus)
+        INTERNAL_HTTP_ERROR.code -> NetworkException(
+            code = code,
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
         HTTP_CLIENT_ERROR_BAD_REQUEST.code ->
             BadRequestException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
         HTTP_CLIENT_ERROR_UNAUTHORIZED.code ->
@@ -134,12 +153,25 @@ private fun mapException(
             extensionStatus = extensionStatus
         )
         HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code,
-        HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS_EXTENDED.code ->
-            ThrottledException(code, message, retryAfter, extensionCode, extensionStatus)
-        in HTTP_CLIENT_ERROR_MIN_CODE..HTTP_CLIENT_ERROR_MAX_CODE ->
-            ClientException(code, message, extensionCode, extensionStatus)
-        in HTTP_SERVER_ERROR_MIN_CODE..HTTP_SERVER_ERROR_MAX_CODE ->
-            ServerException(code, message, extensionCode, extensionStatus)
+        HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS_EXTENDED.code -> ThrottledException(
+            code = code,
+            message = message,
+            retryAfter = retryAfter,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
+        in HTTP_CLIENT_ERROR_MIN_CODE..HTTP_CLIENT_ERROR_MAX_CODE -> ClientException(
+            code = code,
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
+        in HTTP_SERVER_ERROR_MIN_CODE..HTTP_SERVER_ERROR_MAX_CODE -> ServerException(
+            code = code,
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
         else -> UnexpectedException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
     }
 }
