@@ -3,8 +3,10 @@ package com.mindera.alfie.network.extension
 import com.apollographql.apollo.ApolloCall
 import com.apollographql.apollo.api.ApolloResponse
 import com.apollographql.apollo.api.Error
+import com.apollographql.apollo.api.ExecutionContext
 import com.apollographql.apollo.api.Operation
 import com.apollographql.apollo.exception.ApolloHttpException
+import com.apollographql.apollo.network.http.HttpInfo
 import com.mindera.alfie.core.test.setPrivatePropertyField
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_BAD_REQUEST
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_CONFLICT
@@ -32,6 +34,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import okio.Buffer
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.net.SocketTimeoutException
@@ -45,6 +48,12 @@ internal class ApolloCallExtTest {
 
     @RelaxedMockK
     lateinit var apolloCall: ApolloCall<Operation.Data>
+
+    @BeforeEach
+    fun setUp() {
+        // A real response always has one; the relaxed mock's field would otherwise be null.
+        apolloResponse.setPrivatePropertyField("executionContext", ExecutionContext.Empty)
+    }
 
     @Test
     fun `WHEN response is success THEN unwrap data`() = runTest {
@@ -123,6 +132,24 @@ internal class ApolloCallExtTest {
                 result
             )
         }
+
+    @Test
+    fun `WHEN a GraphQL error response came with HTTP 401 THEN UnauthorizedException carries its code`() = runTest {
+        // The BFF's error-status plugin answers ERR_SESSION_EXPIRED with a 401 that Apollo still parses,
+        // because its content type is application/graphql-response+json.
+        val error = Error.Builder(message = "Session expired").putExtension("code", "ERR_SESSION_EXPIRED").build()
+        apolloResponse.setPrivatePropertyField("errors", listOf(error))
+        apolloResponse.setPrivatePropertyField("executionContext", httpInfo(HTTP_CLIENT_ERROR_UNAUTHORIZED.code))
+        every { apolloResponse.hasErrors() } returns true
+        coEvery { apolloCall.execute() } returns apolloResponse
+
+        val exception = apolloCall.unwrap().exceptionOrNull()
+
+        assertEquals(
+            UnauthorizedException(message = "Session expired", extensionCode = "ERR_SESSION_EXPIRED"),
+            exception
+        )
+    }
 
     @Test
     fun `WHEN response has error 400 exception THEN throw BadRequestException`() = runTest {
@@ -280,4 +307,8 @@ internal class ApolloCallExtTest {
         assert(result.isFailure)
         assert(result.exceptionOrNull() is TimeoutException)
     }
+
+    @Suppress("DEPRECATION")
+    private fun httpInfo(statusCode: Int) =
+        HttpInfo(startMillis = 0, endMillis = 0, statusCode = statusCode, headers = emptyList())
 }
