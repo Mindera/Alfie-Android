@@ -130,7 +130,7 @@ echo "yarn $* (in $PWD)" >> "$STATE/calls.log"'
 
     # The BFF: `node dist/main` with a child process, so only a process-group kill clears it.
     write_stub "$SANDBOX/bin/node" "$s"'
-echo "node $* PLATFORM=$PLATFORM AUTH_DISABLED=$AUTH_DISABLED PORT=$PORT MOCK_ASSETS_BASE_URL=$MOCK_ASSETS_BASE_URL JWT_LEN=${#BFF_JWT_SECRET}" >> "$STATE/calls.log"
+echo "node $* PLATFORM=${PLATFORM:-} AUTH_DISABLED=${AUTH_DISABLED:-} PORT=${PORT:-} MOCK_ASSETS_BASE_URL=${MOCK_ASSETS_BASE_URL:-} JWT_LEN=${#BFF_JWT_SECRET} BFF_API_KEYS=${BFF_API_KEYS:-}" >> "$STATE/calls.log"
 echo "fake BFF starting"
 [ "$(cat "$STATE/bff_mode" 2>/dev/null)" = "die" ] && { echo "fake BFF crashed"; exit 1; }
 sleep 300 &
@@ -139,6 +139,7 @@ touch "$STATE/bff_up"
 wait'
 
     write_stub "$SANDBOX/bin/curl" "$s"'
+echo "curl $*" >> "$STATE/calls.log"
 [ -f "$STATE/bff_up" ] || exit 7
 echo "{\"data\":{\"__typename\":\"Query\"}}"'
 
@@ -148,7 +149,7 @@ pid="$(cat "$STATE/port_holder.pid")"
 case " $* " in *" -t "*) echo "$pid" ;; *) echo "COMMAND PID USER"; echo "fake $pid me TCP *:4000 (LISTEN)" ;; esac'
 
     write_stub "$PROJ/gradlew" "$s"'
-echo "gradlew $* ANDROID_SERIAL=${ANDROID_SERIAL:-} JWT_SEEN=${BFF_JWT_SECRET:+yes}" >> "$STATE/calls.log"
+echo "gradlew $* ANDROID_SERIAL=${ANDROID_SERIAL:-} JWT_SEEN=${BFF_JWT_SECRET:+yes} API_KEYS_SEEN=${BFF_API_KEYS:+yes}" >> "$STATE/calls.log"
 # Each suite task named on the command line writes results per its mode: gradle_mode.<suite>, else
 # gradle_mode, else pass.
 mode_of() { cat "$STATE/gradle_mode.$1" 2>/dev/null || cat "$STATE/gradle_mode" 2>/dev/null || echo pass; }
@@ -211,9 +212,13 @@ done
 exit "$rc"'
 }
 
-# Runs the sandboxed script with the stubs first on PATH.
+# Runs the sandboxed script with the stubs first on PATH. A scenario sets SANDBOX_API_KEY or
+# SANDBOX_START_CMD to pass ALFIE_BFF_API_KEY_DEV or ALFIE_BFF_START_CMD through.
 sandboxed_script() {
-    cd "$PROJ" && env -u ANDROID_SERIAL -u ANDROID_SDK_ROOT -u BFF_JWT_SECRET \
+    cd "$PROJ" && env -u ANDROID_SERIAL -u ANDROID_SDK_ROOT -u BFF_JWT_SECRET -u BFF_API_KEYS \
+        -u ALFIE_BFF_API_KEY_DEV -u ALFIE_BFF_START_CMD \
+        ${SANDBOX_API_KEY:+ALFIE_BFF_API_KEY_DEV="$SANDBOX_API_KEY"} \
+        ${SANDBOX_START_CMD:+ALFIE_BFF_START_CMD="$SANDBOX_START_CMD"} \
         PATH="$SANDBOX/bin:$PATH" ANDROID_HOME="$SDK" ALFIE_BFF_PATH="$BFF" \
         bash ${TRACE:+-x} scripts/run-bff-tests.sh "$@"
 }
@@ -274,7 +279,7 @@ run_scenario() {
     CURRENT_OK=true
     echo "• $1"
     setup_sandbox "$1"
-    OUT=""; RC=0
+    OUT=""; RC=0; SANDBOX_API_KEY=""; SANDBOX_START_CMD=""
     "$1"
     [ -n "${TRACE:-}" ] && dump
     if [ "$CURRENT_OK" = true ]; then
@@ -319,13 +324,14 @@ cold_run_installs_creates_boots_runs_and_shuts_down_its_own_avd() {
     assert_called "adb -s emulator-5556 shell settings put global window_animation_scale 0"
     assert_called "adb -s emulator-5556 shell settings put global transition_animation_scale 0"
     assert_called "adb -s emulator-5556 shell settings put global animator_duration_scale 0"
-    # The BFF: built, booted as the Mock BFF with a fresh secret, and its SHA printed.
+    # The BFF: built, booted as the Mock BFF with auth on, a fresh secret and an android key, and its
+    # SHA printed.
     assert_called "yarn install --frozen-lockfile (in $BFF)"
     assert_called "yarn build (in $BFF)"
-    assert_called "node dist/main PLATFORM=mock AUTH_DISABLED=true PORT=4000 MOCK_ASSETS_BASE_URL=http://10.0.2.2:4000 JWT_LEN=64"
+    assert_called "node dist/main PLATFORM=mock AUTH_DISABLED=false PORT=4000 MOCK_ASSETS_BASE_URL=http://10.0.2.2:4000 JWT_LEN=64 BFF_API_KEYS=[0-9a-f]\{32\}:android$"
     assert_out "$(git -C "$BFF" rev-parse HEAD)"
     # One Gradle call for both suites, integration first, pinned to the AVD.
-    assert_called "gradlew :integration-test:connectedDebugAndroidTest :app:connectedUiTestAndroidTest --continue ANDROID_SERIAL=emulator-5556"
+    assert_called "gradlew :integration-test:connectedDebugAndroidTest :app:connectedUiTestAndroidTest --continue -PALFIE_BFF_API_KEY_DEV=[0-9a-f]\{32\} ANDROID_SERIAL=emulator-5556"
     assert_out "integration: 7 executed, 0 skipped, 0 aborted"
     assert_out "ui: 7 executed, 0 skipped, 0 aborted"
     # Clean-up: the AVD it booted goes down, the BFF is gone, the log stays.
@@ -639,6 +645,53 @@ the_jwt_secret_reaches_only_the_bff() {
     printf '%s' "$OUT" | grep -q "BFF_JWT_SECRET=" && flunk "the secret is printed"
 }
 
+# The key the Mock BFF accepts. Empty when it was booted with none.
+bff_api_key() { sed -n 's/^node .* BFF_API_KEYS=\(.*\):android$/\1/p' "$STATE/calls.log" | head -1; }
+
+# The suites are built with the key the Mock BFF accepts, and the readiness check sends it too.
+the_mock_bff_and_the_suites_share_one_throwaway_api_key() {
+    run_script
+
+    assert_rc 0
+    local key
+    key="$(bff_api_key)"
+    [ -n "$key" ] || flunk "the Mock BFF got no API key"
+    assert_called "gradlew .* -PALFIE_BFF_API_KEY_DEV=$key "
+    assert_called "curl .*-H Authorization: Bearer $key "
+    assert_not_called "API_KEYS_SEEN=yes"
+    printf '%s' "$OUT" | grep -q -- "$key" && flunk "the API key is printed"
+
+    : > "$STATE/calls.log"
+    run_script
+
+    assert_rc 0
+    [ "$(bff_api_key)" != "$key" ] || flunk "the second run reused the first run's key"
+}
+
+# CI builds the test APKs before the run, with ALFIE_BFF_API_KEY_DEV in the environment.
+an_api_key_from_the_environment_is_used_instead_of_a_fresh_one() {
+    SANDBOX_API_KEY=ci-built-key
+
+    run_script
+
+    assert_rc 0
+    [ "$(bff_api_key)" = "ci-built-key" ] || flunk "the Mock BFF got $(bff_api_key), not the environment's key"
+    assert_called "gradlew .* -PALFIE_BFF_API_KEY_DEV=ci-built-key "
+}
+
+# With its own BFF and no key given, the run sends whatever key the build is configured with.
+a_start_command_override_without_a_key_passes_no_key() {
+    SANDBOX_START_CMD="node dist/main"
+
+    run_script
+
+    assert_rc 0
+    assert_out "ALFIE_BFF_START_CMD"
+    [ -z "$(bff_api_key)" ] || flunk "the overridden BFF got a generated key"
+    assert_not_called "ALFIE_BFF_API_KEY_DEV"
+    assert_not_called "Authorization"
+}
+
 an_unreachable_origin_on_main_s_commit_raises_no_branch_warning() {
     git -C "$BFF" checkout -q --detach  # how CI checks out main
     git -C "$BFF" remote set-url origin "$SANDBOX/no-such-origin.git"
@@ -683,6 +736,9 @@ ui_results_from_an_earlier_run_never_count
 an_unknown_suite_is_refused_before_anything_starts
 the_jwt_secret_reaches_only_the_bff
 an_unreachable_origin_on_main_s_commit_raises_no_branch_warning
+the_mock_bff_and_the_suites_share_one_throwaway_api_key
+an_api_key_from_the_environment_is_used_instead_of_a_fresh_one
+a_start_command_override_without_a_key_passes_no_key
 "
 
 for scenario in ${*:-$ALL_SCENARIOS}; do

@@ -1,5 +1,7 @@
 import com.mindera.alfie.buildconvention.AppConfig
 import com.mindera.alfie.buildconvention.BuildType
+import com.mindera.alfie.buildconvention.Environment
+import com.mindera.alfie.buildconvention.bffApiKey
 import com.mindera.alfie.buildconvention.module.ProjectModule
 
 plugins {
@@ -8,6 +10,15 @@ plugins {
 
 android {
     namespace = AppConfig.applicationId + ".integrationtest"
+
+    defaultConfig {
+        // The Mock BFF is the app's Dev environment, so the tests send the Dev key, as the app does.
+        buildConfigField("String", "BFF_API_KEY", "\"${bffApiKey(Environment.Dev)}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     buildTypes {
         debug {
