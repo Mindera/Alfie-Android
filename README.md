@@ -53,6 +53,46 @@ git clone https://github.com/Mindera/Alfie-BFF.git
 
 Once both servers are running, build and run the app on the emulator — it will connect to each automatically.
 
+A BFF started with `AUTH_DISABLED=true` needs no key. To sign a Customer in, start it with an API key
+for the `android` channel instead, and give the app that key as its Dev key (see [BFF API key](#bff-api-key)):
+
+```bash
+cd ../Alfie-BFF && yarn install && yarn build
+PLATFORM=mock BFF_API_KEYS=<your key>:android MOCK_ASSETS_BASE_URL=http://10.0.2.2:4000 \
+  BFF_JWT_SECRET=local-mock-placeholder-at-least-32-characters node dist/main
+```
+
+### BFF API key
+
+The BFF rejects a request without a valid API key, and takes the calling channel from the key; a
+Customer can only sign in through a key with a channel. The app sends the current environment's key
+on every BFF request as `Authorization: Bearer <key>`, from one place: `AuthorizationInterceptor` in
+`:network`.
+
+Each environment's key is build config and never lives in source control. Set it as:
+
+| Environment | Property | Where the key comes from |
+|---|---|---|
+| Dev (`10.0.2.2:4000`) | `ALFIE_BFF_API_KEY_DEV` | Any key you started your local BFF with (`BFF_API_KEYS=<key>:android`). |
+| PreProd | `ALFIE_BFF_API_KEY_PREPROD` | Issued by the BFF team out-of-band. |
+| Prod | `ALFIE_BFF_API_KEY_PROD` | Issued by the BFF team out-of-band. |
+
+The build reads each property from the first of these that sets it:
+
+1. A Gradle property: `-PALFIE_BFF_API_KEY_DEV=<key>` on the command line, or a line in
+   `~/.gradle/gradle.properties`.
+2. An environment variable of the same name.
+3. The root `local.properties` (per checkout, git-ignored), e.g. `ALFIE_BFF_API_KEY_DEV=<key>`.
+
+Never put a key in the committed `gradle.properties`. Rebuild after changing a key: it is baked into
+`BuildConfig`. An environment with no key sends none, which only a BFF started with
+`AUTH_DISABLED=true` accepts. The debug menu's **Custom** environment sends the Dev key.
+
+CI needs no key of its own for the Mock BFF: `ci.yml` makes a throwaway one per run (see
+[Integration tests](#integration-tests-mock-bff)). The deploy workflows read the PreProd and Prod keys
+from the `ALFIE_BFF_API_KEY_PREPROD` and `ALFIE_BFF_API_KEY_PROD` repository secrets. To issue or
+rotate a key, see the BFF's README, "BFF authentication".
+
 #### Updating GraphQL schemas via introspection
 
 Run these Gradle tasks to pull the latest schema from a running local server:
@@ -118,12 +158,13 @@ Android SDK (`ANDROID_HOME`) with the emulator and the Command-line Tools. Then 
    headless without snapshots, and shuts it down at the end. Either way it waits for the boot to
    finish and turns the animation scales off. It ignores every other emulator and device.
 3. **Boots the Mock BFF.** It runs `yarn install --frozen-lockfile` and `yarn build`, starts
-   `node dist/main` on port 4000 with a throwaway JWT secret, waits for GraphQL, and prints the BFF
-   SHA. It warns when the checkout is behind `origin/main` or on another branch, and when
+   `node dist/main` on port 4000 with auth on, a throwaway JWT secret and a throwaway API key for the
+   `android` channel (`BFF_API_KEYS=<key>:android`), waits for GraphQL, and prints the BFF SHA. It warns when the checkout is behind `origin/main` or on another branch, and when
    `SeedAnchors.kt` is stale against the checkout's seed anchors (see [Seed anchors](#seed-anchors)).
    Neither warning stops the run, and it never changes the checkout's git state.
-4. **Runs the suites** on that AVD in one Gradle call, integration first:
-   `./gradlew :integration-test:connectedDebugAndroidTest :app:connectedUiTestAndroidTest --continue`.
+4. **Runs the suites** on that AVD in one Gradle call, integration first, built with that key as the
+   Dev key: `./gradlew :integration-test:connectedDebugAndroidTest :app:connectedUiTestAndroidTest
+   --continue -PALFIE_BFF_API_KEY_DEV=<key>`. Both suites send it, as the app does.
    With `--continue`, a failing integration test doesn't stop the UI journeys from running.
 5. **Fails when a suite ran nothing, or the BFF went away mid-run**, even when Gradle passed. Integration
    tests skip themselves when no BFF is reachable, and AGP counts those aborts as a green run. So the
@@ -139,7 +180,10 @@ Android SDK (`ANDROID_HOME`) with the emulator and the Command-line Tools. Then 
   `app/build/outputs/androidTest-results/connected/uiTest/`.
 
 `ALFIE_BFF_START_CMD` replaces the BFF start command (run in the BFF checkout), for example to try a
-Live BFF. The suites are written for the Mock BFF only.
+Live BFF. The suites are written for the Mock BFF only. Set `ALFIE_BFF_API_KEY_DEV` to a key that BFF
+accepts; without it, the build's own Dev key is sent. `ALFIE_BFF_API_KEY_DEV` set without
+`ALFIE_BFF_START_CMD` is the key the Mock BFF boots with instead of a fresh one, which is how CI
+reuses the test APKs it built before the run.
 
 `scripts/tests/run-bff-tests-test.sh` tests the script itself against a stubbed SDK, BFF and Gradle.
 
@@ -149,17 +193,20 @@ then call Gradle directly. Pass a single `class=`: AGP cuts runner arguments at 
 
 ```bash
 cd ../Alfie-BFF && yarn install && yarn build
-PLATFORM=mock AUTH_DISABLED=true MOCK_ASSETS_BASE_URL=http://10.0.2.2:4000 \
+PLATFORM=mock BFF_API_KEYS=local-mock-key:android MOCK_ASSETS_BASE_URL=http://10.0.2.2:4000 \
   BFF_JWT_SECRET=local-mock-placeholder-at-least-32-characters node dist/main   # http://localhost:4000/graphql
 ```
 
+Pass the same key to Gradle as the Dev key, `-PALFIE_BFF_API_KEY_DEV=local-mock-key` (or set it as in
+[BFF API key](#bff-api-key)):
+
 ```bash
-./gradlew :integration-test:connectedDebugAndroidTest \
+./gradlew :integration-test:connectedDebugAndroidTest -PALFIE_BFF_API_KEY_DEV=local-mock-key \
   -Pandroid.testInstrumentationRunnerArguments.class=com.mindera.alfie.integrationtest.ProductListIntegrationTest
 ```
 
 ```bash
-ANDROID_SERIAL=<the test AVD's serial> ./gradlew :app:connectedUiTestAndroidTest \
+ANDROID_SERIAL=<the test AVD's serial> ./gradlew :app:connectedUiTestAndroidTest -PALFIE_BFF_API_KEY_DEV=local-mock-key \
   -Pandroid.testInstrumentationRunnerArguments.class=com.mindera.alfie.journey.BrowseJourneyTest
 ```
 
@@ -420,6 +467,8 @@ required checks on `main` (repo ruleset), and a filtered-out required check neve
       expiring PAT; the org GitHub App and Dependabot coverage are follow-up
       [ALFMOB-621](https://mindera.atlassian.net/browse/ALFMOB-621)) and prints the BFF SHA to the
       job summary
+    - makes a throwaway BFF API key (`ALFIE_BFF_API_KEY_DEV`, masked in the log), so it needs no
+      key secret; the test APKs are built with it and the Mock BFF boots with it
     - builds the test APKs before the emulator starts (`fastlane bff_test_apks`)
     - skipped on fork and Dependabot PRs (they get no secrets); they run it in the merge queue
 
@@ -430,6 +479,8 @@ required checks on `main` (repo ruleset), and a filtered-out required check neve
 - [deploy_beta] (`.github/workflows/deploy_beta.yml`) — on pushes to `main`: detekt + unit tests +
   beta build + Firebase App Distribution to the `Mindera, Alfie` groups.
 - A release workflow isn't wired up yet; the `deploy_release` lane exists in the Fastfile.
+- Both deploy workflows build with the PreProd and Prod BFF API keys from the
+  `ALFIE_BFF_API_KEY_PREPROD` and `ALFIE_BFF_API_KEY_PROD` secrets (see [BFF API key](#bff-api-key)).
 
 #### Firebase App Tester Groups
 
