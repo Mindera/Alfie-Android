@@ -5,18 +5,25 @@ import com.apollographql.apollo.api.http.HttpRequest
 import com.apollographql.apollo.api.http.HttpResponse
 import com.apollographql.apollo.network.http.HttpInterceptorChain
 import io.mockk.coEvery
-import io.mockk.mockk
+import io.mockk.impl.annotations.MockK
+import io.mockk.junit5.MockKExtension
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import kotlin.test.assertEquals
 
+@ExtendWith(MockKExtension::class)
 internal class AuthorizationInterceptorTest {
 
-    private val chain = mockk<HttpInterceptorChain>()
+    @MockK
+    lateinit var chain: HttpInterceptorChain
+
     private val sent = slot<HttpRequest>()
 
-    init {
+    @BeforeEach
+    fun setUp() {
         coEvery { chain.proceed(capture(sent)) } returns HttpResponse.Builder(statusCode = 200).build()
     }
 
