@@ -37,6 +37,26 @@ import kotlin.test.assertEquals
 internal class ErrorResultMapperTest {
 
     @Test
+    fun `WHEN the exception carries BFF extensions THEN ErrorResult carries the extension code and status`() =
+        runTest {
+            val exception = UnauthorizedException(
+                message = "message",
+                extensionCode = "ERR_SESSION_EXPIRED",
+                extensionStatus = 401
+            )
+            val expected = ErrorResult(
+                type = AUTHENTICATION_FAILED,
+                code = "401",
+                errorMessage = "message",
+                extensionCode = "ERR_SESSION_EXPIRED",
+                extensionStatus = 401
+            )
+
+            val result = exception.toErrorResult()
+            assertEquals(expected, result)
+        }
+
+    @Test
     fun `WHEN BadRequestException THEN ErrorResult should be of type BAD_REQUEST`() = runTest {
         val exception = BadRequestException(
             message = "message"

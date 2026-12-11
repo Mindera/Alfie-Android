@@ -43,6 +43,8 @@ internal class RetryApolloInterceptor @Inject constructor() : ApolloInterceptor 
                     break
                 }
 
+                // The client exposes HTTP error bodies (see ApolloModule): a dropped one must be closed.
+                httpException?.body?.close()
                 delayFn(retryDelay(attempt, httpException))
             }
         }
