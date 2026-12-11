@@ -7,8 +7,8 @@ build commands; `GLOSSARY.md` fixes the domain vocabulary.
 
 ## Agent skills
 
-The `mattpocock-skills` plugin is pinned in `.claude/settings.json`; install it once per checkout
-(`README.md` §Setup → Agent skills).
+Claude Code users starting a session in this repo (not in Alfie-Home) can install the
+`mattpocock-skills` plugin pinned in `.claude/settings.json` (`README.md` §Setup → Agent skills).
 
 ### Issue tracker
 
