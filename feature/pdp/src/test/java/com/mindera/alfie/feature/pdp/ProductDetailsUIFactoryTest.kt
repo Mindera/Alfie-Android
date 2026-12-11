@@ -56,7 +56,7 @@ class ProductDetailsUIFactoryTest {
         MockKAnnotations.init(this)
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { dispatcherProvider.default() } returns Dispatchers.Main
-        coEvery { environmentManager.current() } returns Environment.Prod(graphQLUrl = "", webUrl = BASE_URL)
+        coEvery { environmentManager.current() } returns Environment.Prod(graphQLUrl = "", webUrl = BASE_URL, apiKey = "")
     }
 
     @After

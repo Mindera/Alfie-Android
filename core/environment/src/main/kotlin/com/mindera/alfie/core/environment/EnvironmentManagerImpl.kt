@@ -26,7 +26,11 @@ internal class EnvironmentManagerImpl @Inject constructor(
                     EnvironmentProto.UNRECOGNIZED -> buildConfiguration.environments.dev
                     EnvironmentProto.PRE_PROD -> buildConfiguration.environments.preProd
                     EnvironmentProto.PROD -> buildConfiguration.environments.prod
-                    EnvironmentProto.CUSTOM -> Environment.Custom(graphQLUrl = customUrl.orEmpty(), webUrl = DEFAULT_WEB_URL)
+                    EnvironmentProto.CUSTOM -> Environment.Custom(
+                        graphQLUrl = customUrl.orEmpty(),
+                        webUrl = DEFAULT_WEB_URL,
+                        apiKey = customApiKey()
+                    )
                 }
             }
         }
@@ -39,8 +43,13 @@ internal class EnvironmentManagerImpl @Inject constructor(
             graphQLUrl = debugPreferencesDataSource.getCustomUrl()
                 ?.takeIf { it.isNotBlank() }
                 ?: DEFAULT_CUSTOM_URL,
-            webUrl = DEFAULT_WEB_URL
+            webUrl = DEFAULT_WEB_URL,
+            apiKey = customApiKey()
         )
+
+    // A Custom environment is a developer's own BFF, such as the local BFF on the machine's LAN IP, so
+    // it takes the Dev key.
+    private fun customApiKey() = buildConfiguration.environments.dev.apiKey
 
     override suspend fun update(environment: Environment) {
         debugPreferencesDataSource.updateEnvironment {

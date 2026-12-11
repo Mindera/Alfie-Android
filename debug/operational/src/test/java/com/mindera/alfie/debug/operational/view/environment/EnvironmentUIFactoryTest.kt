@@ -31,10 +31,10 @@ internal class EnvironmentUIFactoryTest {
 
     @Test
     fun `invoke - then get all the environments`() = runTest {
-        val dev = Environment.Dev("devUrl", BASE_URL)
-        val preProd = Environment.PreProd("preProdUrl", BASE_URL)
-        val prod = Environment.Prod("prodUrl", BASE_URL)
-        val custom = Environment.Custom("customUrl", BASE_URL)
+        val dev = Environment.Dev("devUrl", BASE_URL, "apiKey")
+        val preProd = Environment.PreProd("preProdUrl", BASE_URL, "apiKey")
+        val prod = Environment.Prod("prodUrl", BASE_URL, "apiKey")
+        val custom = Environment.Custom("customUrl", BASE_URL, "apiKey")
         coEvery { environmentManager.current() } returns dev
         coEvery { environmentManager.environments() } returns Environments(
             dev = dev,

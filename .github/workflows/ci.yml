@@ -151,6 +151,15 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: echo "${GOOGLE_SERVICES_JSON}" > app/src/google-services.json
 
+      # A throwaway BFF API key for this run, so no secret is needed. The test APKs are built with it
+      # as the Dev environment's key, and scripts/run-bff-tests.sh boots the Mock BFF with it
+      # (BFF_API_KEYS=<key>:android), reusing those APKs.
+      - name: Generate Mock BFF API Key
+        run: |
+          key="$(openssl rand -hex 16)"
+          echo "::add-mask::$key"
+          echo "ALFIE_BFF_API_KEY_DEV=$key" >> "$GITHUB_ENV"
+
       # Build before the emulator starts, so the emulator never waits on a build.
       - name: Build Test APKs
         run: bundle exec fastlane bff_test_apks

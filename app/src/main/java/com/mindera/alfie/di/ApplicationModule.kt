@@ -30,9 +30,21 @@ internal abstract class ApplicationModule {
             applicationId = BuildConfig.APPLICATION_ID,
             debug = BuildConfig.DEBUG,
             environments = Environments(
-                dev = Environment.Dev(graphQLUrl = BuildConfig.DevGraphQL, webUrl = BuildConfig.DevWeb),
-                preProd = Environment.PreProd(graphQLUrl = BuildConfig.PreProdGraphQL, webUrl = BuildConfig.PreProdWeb),
-                prod = Environment.Prod(graphQLUrl = BuildConfig.ProdGraphQL, webUrl = BuildConfig.ProdWeb)
+                dev = Environment.Dev(
+                    graphQLUrl = BuildConfig.DevGraphQL,
+                    webUrl = BuildConfig.DevWeb,
+                    apiKey = BuildConfig.DevApiKey
+                ),
+                preProd = Environment.PreProd(
+                    graphQLUrl = BuildConfig.PreProdGraphQL,
+                    webUrl = BuildConfig.PreProdWeb,
+                    apiKey = BuildConfig.PreProdApiKey
+                ),
+                prod = Environment.Prod(
+                    graphQLUrl = BuildConfig.ProdGraphQL,
+                    webUrl = BuildConfig.ProdWeb,
+                    apiKey = BuildConfig.ProdApiKey
+                )
             )
         )
     }

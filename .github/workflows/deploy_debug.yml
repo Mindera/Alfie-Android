@@ -48,4 +48,9 @@ jobs:
           echo "${GOOGLE_SERVICES_JSON}" > app/src/google-services.json
 
       - name: Run Fastlane
+        env:
+          # The deployed BFFs' API keys, issued by the BFF team (README, "BFF API key"). An unset secret
+          # builds an app that sends no key to that environment, and that BFF refuses it.
+          ALFIE_BFF_API_KEY_PREPROD: ${{ secrets.ALFIE_BFF_API_KEY_PREPROD }}
+          ALFIE_BFF_API_KEY_PROD: ${{ secrets.ALFIE_BFF_API_KEY_PROD }}
         run: bundle exec fastlane deploy_debug

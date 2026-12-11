@@ -4,9 +4,10 @@
 # verified run:
 #   1. refuses to start if anything already listens on the BFF port;
 #   2. finds the alfie-bff-tests AVD, or installs, creates and boots it (headless, no snapshots);
-#   3. builds the BFF (yarn) from ${ALFIE_BFF_PATH:-../Alfie-BFF} and boots the Mock BFF;
-#   4. runs the suites in one Gradle call (integration, then the UI journeys), then fails any suite
-#      that executed 0 tests;
+#   3. builds the BFF (yarn) from ${ALFIE_BFF_PATH:-../Alfie-BFF} and boots the Mock BFF with a
+#      throwaway BFF API key for the android channel;
+#   4. runs the suites in one Gradle call (integration, then the UI journeys), built with that key as
+#      the Dev environment's, then fails any suite that executed 0 tests;
 #   5. on exit, Ctrl-C included, kills the BFF and shuts the AVD down if this script booted it.
 #
 # Every other emulator and device is ignored. The BFF checkout's node_modules and dist are written;
@@ -14,6 +15,10 @@
 #
 # ALFIE_BFF_START_CMD overrides the BFF start command (run in the BFF checkout), e.g. to reach a
 # Live BFF; the Mock BFF is the default and the only backend the suites are written for.
+#
+# ALFIE_BFF_API_KEY_DEV, when set, is the key instead of a fresh one: CI sets it before it builds the
+# test APKs, so the run reuses them. With ALFIE_BFF_START_CMD, set it to a key that BFF accepts
+# (unset: the build's own Dev key is sent, if any).
 
 set -o pipefail
 
@@ -30,6 +35,9 @@ Options:
 Environment:
   ALFIE_BFF_PATH       Alfie-BFF checkout (default: ../Alfie-BFF next to this repo).
   ALFIE_BFF_START_CMD  Override the BFF start command (default: the Mock BFF, node dist/main).
+  ALFIE_BFF_API_KEY_DEV
+                       The BFF API key the BFF accepts and the suites send (default: a throwaway
+                       one, for the Mock BFF).
   ANDROID_HOME         Android SDK (default: ANDROID_SDK_ROOT, then sdk.dir in local.properties).
 EOF
 }
@@ -209,6 +217,7 @@ disable_animations() {
 
 BFF_READY_TIMEOUT=60
 GRAPHQL_URL="http://localhost:$BFF_PORT/graphql"
+BFF_API_KEY="${ALFIE_BFF_API_KEY_DEV:-}"  # the key the suites send; the Mock BFF gets a throwaway one
 
 warn_if_bff_checkout_differs_from_main() {
     git -C "$BFF_PATH" rev-parse --git-dir >/dev/null 2>&1 || return 0
@@ -265,19 +274,26 @@ build_bff() {
 # Starts the BFF in its own process group, so clean-up can kill it and every child it spawns. Job
 # control stops redirecting a background job's stdin, so it's redirected by hand.
 start_bff() {
-    local start_cmd jwt_secret=""
+    local start_cmd jwt_secret="" api_keys=""
     if [ -n "${ALFIE_BFF_START_CMD:-}" ]; then
         start_cmd="$ALFIE_BFF_START_CMD"
         warn "Starting the BFF with ALFIE_BFF_START_CMD; the suites are written for the Mock BFF."
     else
-        # Auth is off and the JWT secret is thrown away with the run. Explicit env beats the BFF's .env.
+        # Auth is on, so a seeded Customer can sign in: the BFF takes the channel from the API key.
+        # The key and the JWT secret are thrown away with the run. Explicit env beats the BFF's .env.
         jwt_secret="$(openssl rand -hex 32)" || fail "openssl couldn't generate a JWT secret."
-        start_cmd="PLATFORM=mock AUTH_DISABLED=true PORT=$BFF_PORT MOCK_ASSETS_BASE_URL=http://10.0.2.2:$BFF_PORT node dist/main"
+        if [ -z "$BFF_API_KEY" ]; then
+            BFF_API_KEY="$(openssl rand -hex 16)" || fail "openssl couldn't generate a BFF API key."
+        fi
+        api_keys="$BFF_API_KEY:android"
+        start_cmd="PLATFORM=mock AUTH_DISABLED=false PORT=$BFF_PORT MOCK_ASSETS_BASE_URL=http://10.0.2.2:$BFF_PORT node dist/main"
     fi
     info "🚀 Starting the BFF: $start_cmd (log: $BFF_LOG)"
     set -m
     (
-        [ -n "$jwt_secret" ] && export BFF_JWT_SECRET="$jwt_secret"  # the BFF's environment only
+        # The BFF's environment only, and never printed.
+        [ -n "$jwt_secret" ] && export BFF_JWT_SECRET="$jwt_secret"
+        [ -n "$api_keys" ] && export BFF_API_KEYS="$api_keys"
         cd "$BFF_PATH" && exec bash -c "$start_cmd"
     ) < /dev/null > "$BFF_LOG" 2>&1 &
     BFF_PGID=$!
@@ -290,8 +306,10 @@ wait_for_bff() {
     while [ "$waited" -lt "$BFF_READY_TIMEOUT" ]; do
         kill -0 "$BFF_PGID" 2>/dev/null || fail_with_bff_log "The BFF exited before it was ready."
         body="$(curl -s -m 2 -X POST "$GRAPHQL_URL" -H 'Content-Type: application/json' \
+            ${BFF_API_KEY:+-H "Authorization: Bearer $BFF_API_KEY"} \
             --data '{"query":"{__typename}"}' 2>/dev/null)"
-        if printf '%s' "$body" | grep -q '"data"'; then
+        # Any GraphQL answer means the BFF is up; one that refuses the key fails the suites, not this wait.
+        if printf '%s' "$body" | grep -q '"data"\|"errors"'; then
             info "✅ The BFF is ready."
             return 0
         fi
@@ -332,8 +350,10 @@ run_suites() {
 
     info "🧪 Running:$tasks on $SERIAL"
     # One call for every suite: --continue still runs the UI journeys when an integration test fails.
+    # The key goes in as a Gradle property, which beats one set anywhere else (README, "BFF API key").
     # shellcheck disable=SC2086 # one word per task
-    ( cd "$PROJECT_DIR" && ANDROID_SERIAL="$SERIAL" ./gradlew $tasks --continue )
+    ( cd "$PROJECT_DIR" && ANDROID_SERIAL="$SERIAL" ./gradlew $tasks --continue \
+        ${BFF_API_KEY:+"-PALFIE_BFF_API_KEY_DEV=$BFF_API_KEY"} )
     gradle_rc=$?
 
     # Gradle reports green for a run whose tests all skipped or aborted, so the results decide.

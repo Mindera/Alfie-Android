@@ -23,7 +23,7 @@ class WebViewDeeplinksTest {
 
     // A web URL unlike the link's host, so the test proves the page comes from the current environment.
     private val environmentManager = mockk<EnvironmentManager> {
-        coEvery { current() } returns Environment.Prod(graphQLUrl = "", webUrl = "https://web.example")
+        coEvery { current() } returns Environment.Prod(graphQLUrl = "", webUrl = "https://web.example", apiKey = "")
     }
 
     private val deeplinkHandler = DeeplinkHandler(setOf(WebViewDeeplinks(environmentManager)))

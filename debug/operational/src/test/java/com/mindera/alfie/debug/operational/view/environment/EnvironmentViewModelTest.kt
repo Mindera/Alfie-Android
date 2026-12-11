@@ -140,21 +140,21 @@ internal class EnvironmentViewModelTest {
 
     private fun environments() = listOf(
         EnvironmentUI(
-            environment = Environment.Dev("devUrl", BASE_URL),
+            environment = Environment.Dev("devUrl", BASE_URL, "apiKey"),
             isEnabled = true,
             isSelected = true,
             enableUrlChange = false,
             label = StringResource.fromId(R.string.environment_dev)
         ),
         EnvironmentUI(
-            environment = Environment.PreProd("preProdUrl", BASE_URL),
+            environment = Environment.PreProd("preProdUrl", BASE_URL, "apiKey"),
             isEnabled = false,
             isSelected = false,
             enableUrlChange = false,
             label = StringResource.fromId(R.string.environment_pre_prod)
         ),
         EnvironmentUI(
-            environment = Environment.Custom("customUrl", BASE_URL),
+            environment = Environment.Custom("customUrl", BASE_URL, "apiKey"),
             isEnabled = true,
             isSelected = false,
             enableUrlChange = true,
