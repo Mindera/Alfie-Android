@@ -49,6 +49,8 @@ fun GraphNetworkException.toErrorResult(): ErrorResult {
     return ErrorResult(
         type = errorType,
         errorMessage = message,
-        code = code.toString()
+        code = code.toString(),
+        extensionCode = extensionCode,
+        extensionStatus = extensionStatus
     )
 }
