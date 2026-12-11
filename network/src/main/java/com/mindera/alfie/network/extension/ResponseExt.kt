@@ -1,8 +1,13 @@
 package com.mindera.alfie.network.extension
 
+import com.apollographql.apollo.api.AnyAdapter
 import com.apollographql.apollo.api.ApolloResponse
+import com.apollographql.apollo.api.CustomScalarAdapters
 import com.apollographql.apollo.api.Operation
+import com.apollographql.apollo.api.http.HttpHeader
+import com.apollographql.apollo.api.json.jsonReader
 import com.apollographql.apollo.exception.ApolloHttpException
+import com.apollographql.apollo.network.http.HttpInfo
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_BAD_REQUEST
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_CONFLICT
 import com.mindera.alfie.network.exception.ExceptionErrorCodes.HTTP_CLIENT_ERROR_METHOD_NOT_ALLOWED
@@ -24,15 +29,22 @@ import com.mindera.alfie.network.exception.GraphNetworkException.ThrottledExcept
 import com.mindera.alfie.network.exception.GraphNetworkException.UnProcessableEntityException
 import com.mindera.alfie.network.exception.GraphNetworkException.UnauthorizedException
 import com.mindera.alfie.network.exception.GraphNetworkException.UnexpectedException
+import okio.BufferedSource
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 private const val HTTP_ERROR_NUMBER_CUTOFF = 3
+private const val HTTP_SUCCESS_MIN_CODE = 200
+private const val HTTP_SUCCESS_MAX_CODE = 299
 private const val HTTP_CLIENT_ERROR_MIN_CODE = 400
 private const val HTTP_CLIENT_ERROR_MAX_CODE = 499
 private const val HTTP_SERVER_ERROR_MIN_CODE = 500
 private const val HTTP_SERVER_ERROR_MAX_CODE = 599
 private const val RETRY_AFTER_HEADER = "Retry-After"
+private const val EXTENSION_CODE = "code"
+private const val EXTENSION_STATUS = "status"
+private const val ERRORS = "errors"
+private const val EXTENSIONS = "extensions"
 
 fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
     hasErrors().not() && exception == null && data == null -> {
@@ -40,57 +52,126 @@ fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
     }
     exception is ApolloHttpException -> {
         val httpException = exception as ApolloHttpException
-        val retryAfter = httpException.headers
-            .firstOrNull { it.name.equals(RETRY_AFTER_HEADER, ignoreCase = true) }
-            ?.value
-            ?.toLongOrNull()
-            ?.seconds
         mapException(
             code = httpException.statusCode,
             message = httpException.message.orEmpty(),
-            retryAfter = retryAfter
+            retryAfter = httpException.headers.retryAfter(),
+            extensions = BffErrorExtensions.fromErrorBody(httpException.body)
         )
     }
     else -> {
-        val errorMessage = errors?.first()?.message.orEmpty()
-        val extractedCode = errorMessage.filter(Char::isDigit)
-        val errorCode = if (extractedCode.isNotEmpty()) {
-            extractedCode.take(HTTP_ERROR_NUMBER_CUTOFF).toInt()
-        } else {
-            INTERNAL_HTTP_ERROR.code
-        }
+        val firstError = errors?.first()
+        val errorMessage = firstError?.message.orEmpty()
+        // A GraphQL error response can still come with a non-2xx status: the BFF answers its
+        // session codes with 401 and too many sign-in attempts with 429, and Apollo parses them
+        // because they are `application/graphql-response+json`. That status wins over the message.
+        val httpInfo = executionContext[HttpInfo]
+        val httpErrorCode = httpInfo?.statusCode?.takeUnless { it in HTTP_SUCCESS_MIN_CODE..HTTP_SUCCESS_MAX_CODE }
         mapException(
-            code = errorCode,
-            message = errorMessage
+            code = httpErrorCode ?: errorMessage.errorCodeFromDigits(),
+            message = errorMessage,
+            retryAfter = httpInfo?.headers?.retryAfter(),
+            extensions = BffErrorExtensions.from(firstError?.extensions)
         )
     }
 }
 
-private fun mapException(code: Int, message: String, retryAfter: Duration? = null): Throwable =
-    when (code) {
+private fun String.errorCodeFromDigits(): Int {
+    val extractedCode = filter(Char::isDigit)
+    return if (extractedCode.isNotEmpty()) {
+        extractedCode.take(HTTP_ERROR_NUMBER_CUTOFF).toInt()
+    } else {
+        INTERNAL_HTTP_ERROR.code
+    }
+}
+
+private fun List<HttpHeader>.retryAfter(): Duration? =
+    firstOrNull { it.name.equals(RETRY_AFTER_HEADER, ignoreCase = true) }
+        ?.value
+        ?.toLongOrNull()
+        ?.seconds
+
+/** The BFF's `extensions.code` and `extensions.status` on the first GraphQL error. */
+private data class BffErrorExtensions(val code: String?, val status: Int?) {
+    companion object {
+        val NONE = BffErrorExtensions(code = null, status = null)
+
+        fun from(extensions: Map<String, Any?>?) = BffErrorExtensions(
+            code = extensions?.get(EXTENSION_CODE) as? String,
+            status = (extensions?.get(EXTENSION_STATUS) as? Number)?.toInt()
+        )
+
+        /**
+         * Apollo rejects a non-2xx response without parsing it unless its content type is
+         * `application/graphql-response+json`. The BFF's auth middleware answers its 401 that way,
+         * in plain `application/json`, but the body is still a GraphQL error response, so the
+         * extensions are read from it. A body that isn't one carries no extensions. The body is
+         * always closed.
+         */
+        fun fromErrorBody(body: BufferedSource?): BffErrorExtensions = body?.use {
+            runCatching {
+                val response = AnyAdapter.fromJson(it.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
+                val firstError = (response?.get(ERRORS) as? List<*>)?.firstOrNull() as? Map<*, *>
+                @Suppress("UNCHECKED_CAST")
+                from(firstError?.get(EXTENSIONS) as? Map<String, Any?>)
+            }.getOrNull()
+        } ?: NONE
+    }
+}
+
+private fun mapException(
+    code: Int,
+    message: String,
+    retryAfter: Duration? = null,
+    extensions: BffErrorExtensions = BffErrorExtensions.NONE
+): Throwable {
+    val extensionCode = extensions.code
+    val extensionStatus = extensions.status
+    return when (code) {
         INTERNAL_HTTP_ERROR.code -> NetworkException(
             code = code,
-            message = message
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
         )
-        HTTP_CLIENT_ERROR_BAD_REQUEST.code -> BadRequestException(message = message)
-        HTTP_CLIENT_ERROR_UNAUTHORIZED.code -> UnauthorizedException(message = message)
-        HTTP_CLIENT_ERROR_NOT_FOUND.code -> NotFoundException(message = message)
-        HTTP_CLIENT_ERROR_METHOD_NOT_ALLOWED.code -> MethodNotAllowedException(message = message)
-        HTTP_CLIENT_ERROR_CONFLICT.code -> ConflictException(message = message)
-        HTTP_CLIENT_ERROR_UN_PROCESSABLE_CONTENT.code -> UnProcessableEntityException(message = message)
+        HTTP_CLIENT_ERROR_BAD_REQUEST.code ->
+            BadRequestException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
+        HTTP_CLIENT_ERROR_UNAUTHORIZED.code ->
+            UnauthorizedException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
+        HTTP_CLIENT_ERROR_NOT_FOUND.code ->
+            NotFoundException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
+        HTTP_CLIENT_ERROR_METHOD_NOT_ALLOWED.code -> MethodNotAllowedException(
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
+        HTTP_CLIENT_ERROR_CONFLICT.code ->
+            ConflictException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
+        HTTP_CLIENT_ERROR_UN_PROCESSABLE_CONTENT.code -> UnProcessableEntityException(
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
+        )
         HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code,
         HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS_EXTENDED.code -> ThrottledException(
             code = code,
             message = message,
-            retryAfter = retryAfter
+            retryAfter = retryAfter,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
         )
         in HTTP_CLIENT_ERROR_MIN_CODE..HTTP_CLIENT_ERROR_MAX_CODE -> ClientException(
             code = code,
-            message = message
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
         )
         in HTTP_SERVER_ERROR_MIN_CODE..HTTP_SERVER_ERROR_MAX_CODE -> ServerException(
             code = code,
-            message = message
+            message = message,
+            extensionCode = extensionCode,
+            extensionStatus = extensionStatus
         )
-        else -> UnexpectedException(message = message)
+        else -> UnexpectedException(message = message, extensionCode = extensionCode, extensionStatus = extensionStatus)
     }
+}

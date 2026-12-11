@@ -54,6 +54,8 @@ internal object ApolloModule {
         .addHttpInterceptor(LoggingInterceptor(level = BODY))
         .addInterceptor(networkStatusInterceptor)
         .addInterceptor(retryInterceptor)
+        // A rejected BFF response's body still carries `extensions.code`: ResponseExt reads and closes it.
+        .httpExposeErrorBody(true)
         .build()
 
     private fun EnvironmentManager.graphQLUrl() = runBlocking { current().graphQLUrl }

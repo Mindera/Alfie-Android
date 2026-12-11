@@ -18,10 +18,15 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.buffer
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -151,6 +156,23 @@ internal class RetryApolloInterceptorTest {
             awaitComplete()
         }
         verify(exactly = 2) { chain.proceed(request) }
+    }
+
+    @Test
+    fun `WHEN a response is retried THEN its error body is closed and the last one is left open`() = runTest {
+        val retriedBodies = listOf(errorBody(), errorBody())
+        val lastBody = errorBody()
+        every { chain.proceed(request) } returnsMany (retriedBodies + lastBody).map {
+            flowOf(buildResponse(httpException(500, body = it)))
+        }
+
+        interceptor.intercept(request, chain).test {
+            awaitItem()
+            awaitComplete()
+        }
+
+        retriedBodies.forEach { assertFalse(it.isOpen) }
+        assertTrue(lastBody.isOpen)
     }
 
     // region: network errors
@@ -293,12 +315,18 @@ internal class RetryApolloInterceptorTest {
         return builder.build()
     }
 
-    private fun httpException(statusCode: Int, retryAfterSeconds: Long? = null): ApolloHttpException {
+    private fun errorBody(): BufferedSource = (Buffer().writeUtf8("{}") as Source).buffer()
+
+    private fun httpException(
+        statusCode: Int,
+        retryAfterSeconds: Long? = null,
+        body: BufferedSource? = null
+    ): ApolloHttpException {
         val headers = retryAfterSeconds?.let { listOf(HttpHeader("Retry-After", it.toString())) } ?: emptyList()
         return ApolloHttpException(
             statusCode = statusCode,
             headers = headers,
-            body = null,
+            body = body,
             message = "HTTP $statusCode"
         )
     }
