@@ -86,7 +86,8 @@ The build reads each property from the first of these that sets it:
 
 Never put a key in the committed `gradle.properties`. Rebuild after changing a key: it is baked into
 `BuildConfig`. An environment with no key sends none, which only a BFF started with
-`AUTH_DISABLED=true` accepts. The debug menu's **Custom** environment sends the Dev key.
+`AUTH_DISABLED=true` accepts, so beta and release builds fail when the PreProd or Prod key is not set;
+debug and UI test builds don't need one. The debug menu's **Custom** environment sends the Dev key.
 
 CI needs no key of its own for the Mock BFF: `ci.yml` makes a throwaway one per run (see
 [Integration tests](#integration-tests-mock-bff)). The deploy workflows read the PreProd and Prod keys

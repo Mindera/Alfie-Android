@@ -1,6 +1,8 @@
 package com.mindera.alfie.buildconvention
 
 import com.android.build.api.dsl.ApplicationDefaultConfig
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import java.util.Properties
 
@@ -8,6 +10,11 @@ private const val GRAPHQL_SUFFIX = "GraphQL"
 private const val WEB_SUFFIX = "Web"
 private const val API_KEY_SUFFIX = "ApiKey"
 private const val LOCAL_PROPERTIES = "local.properties"
+
+// The builds handed to testers and users, and the deployed BFFs they talk to. Every build has the debug
+// menu's environment switch, so each of these builds needs both deployed BFFs' keys.
+private val DISTRIBUTED_BUILD_TYPES = setOf(BuildType.BETA, BuildType.RELEASE)
+private val DEPLOYED_ENVIRONMENTS = listOf(Environment.PreProd, Environment.Prod)
 
 enum class Environment(
     val url: String,
@@ -54,10 +61,37 @@ fun Project.bffApiKey(environment: Environment): String {
         .trim()
 }
 
+/** [value] as a Java string literal, for a `buildConfigField` of type `String`. */
+fun javaStringLiteral(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 fun ApplicationDefaultConfig.setEnvironmentsFields(project: Project) {
     Environment.values().forEach {
-        buildConfigField("String", "${it.name}$GRAPHQL_SUFFIX", "\"${it.url}\"")
-        buildConfigField("String", "${it.name}$WEB_SUFFIX", "\"https://${it.webHost}\"")
-        buildConfigField("String", "${it.name}$API_KEY_SUFFIX", "\"${project.bffApiKey(it)}\"")
+        buildConfigField("String", "${it.name}$GRAPHQL_SUFFIX", javaStringLiteral(it.url))
+        buildConfigField("String", "${it.name}$WEB_SUFFIX", javaStringLiteral("https://${it.webHost}"))
+        buildConfigField("String", "${it.name}$API_KEY_SUFFIX", javaStringLiteral(project.bffApiKey(it)))
+    }
+}
+
+/**
+ * Fails a beta or release build when a deployed BFF's key is blank, rather than shipping an app that
+ * BFF refuses with a 401 on every request. Debug and UI test builds still build without keys: they
+ * talk to a local BFF, which can run with auth off.
+ */
+fun Project.requireBffApiKeysForDistributedBuilds() {
+    val missing = DEPLOYED_ENVIRONMENTS.filter { bffApiKey(it).isBlank() }.map { it.apiKeyProperty }
+    if (missing.isEmpty()) return
+    extensions.getByType(ApplicationAndroidComponentsExtension::class.java).onVariants { variant ->
+        if (DISTRIBUTED_BUILD_TYPES.none { it.buildName == variant.buildType }) return@onVariants
+        val variantName = variant.name.replaceFirstChar { it.uppercase() }
+        val check = tasks.register("check${variantName}BffApiKeys") {
+            doLast {
+                throw GradleException(
+                    "A $variantName build needs the deployed BFFs' API keys. Not set: ${missing.joinToString()}. " +
+                        "See the README, \"BFF API key\"."
+                )
+            }
+        }
+        tasks.matching { it.name == "pre${variantName}Build" }.configureEach { dependsOn(check) }
     }
 }
