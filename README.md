@@ -28,30 +28,19 @@ claude plugin install mattpocock-skills@mattpocock --scope project
 
 ## Network / GraphQL Setup
 
-The app connects to two Apollo GraphQL services managed via Hilt-qualified `ApolloClient`s:
-
-| Qualifier | Service | Default emulator URL | Purpose |
-|---|---|---|---|
-| `@LegacyClient` | `legacy` | `http://10.0.2.2:4000/graphql` | Existing Mock Server — queries live here during migration |
-| `@NewClient` | `bff` | `http://10.0.2.2:4000/graphql` | New BFF ([Alfie-BFF](https://github.com/Mindera/Alfie-BFF)) — add migrated `.graphql` files under `network/src/main/graphql/bff/` |
+The app talks to one GraphQL server, **[Alfie-BFF](https://github.com/Mindera/Alfie-BFF)**, through a
+single `ApolloClient` (Apollo service `bff`). Its URL is the current environment's; Dev is
+`http://10.0.2.2:4000/graphql`.
 
 ### Local development (emulator)
 
-The Android emulator routes `10.0.2.2` to your host machine's `localhost`, so no extra config is needed when running on the emulator.
-
-#### Legacy — Mock Server (port 4000)
-
-The legacy client points to the existing Mock Server, which is already documented in the [Setup](#setup) section above. Follow those instructions to run it locally.
-
-#### New BFF — Alfie-BFF (port 4000)
-
-The new BFF client points to **[Alfie-BFF](https://github.com/Mindera/Alfie-BFF)**. Clone it and follow its README to start it locally:
+The Android emulator routes `10.0.2.2` to your host machine's `localhost`, so no extra config is needed
+when running on the emulator. Clone Alfie-BFF next to this repo and follow its README to start it on
+port 4000, then build and run the app on the emulator:
 
 ```bash
 git clone https://github.com/Mindera/Alfie-BFF.git
 ```
-
-Once both servers are running, build and run the app on the emulator — it will connect to each automatically.
 
 A BFF started with `AUTH_DISABLED=true` needs no key. To sign a Customer in, start it with an API key
 for the `android` channel instead, and give the app that key as its Dev key (see [BFF API key](#bff-api-key)):
@@ -114,12 +103,8 @@ Commit the updated schema file with the operation that needs it.
 
 #### Adding new GraphQL operations
 
-- **Legacy operations** → add `.graphql` files under `network/src/main/graphql/legacy/`
-- **New BFF operations** → add `.graphql` files under `network/src/main/graphql/bff/`
-
-Apollo Kotlin generates Kotlin code automatically on build. Generated classes land in:
-- `com.mindera.alfie.graphql` (legacy)
-- `com.mindera.alfie.graphql.bff` (new BFF)
+Add `.graphql` files under `network/src/main/graphql/bff/`. Apollo Kotlin generates Kotlin code on
+build, in `com.mindera.alfie.graphql.bff`.
 
 ### Real device setup
 
