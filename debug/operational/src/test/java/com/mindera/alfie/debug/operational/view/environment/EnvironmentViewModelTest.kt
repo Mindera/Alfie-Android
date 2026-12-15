@@ -3,6 +3,7 @@ package com.mindera.alfie.debug.operational.view.environment
 import app.cash.turbine.test
 import com.mindera.alfie.core.commons.string.StringResource
 import com.mindera.alfie.core.environment.EnvironmentManager
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.test.CoroutineExtension
 import com.mindera.alfie.debug.operational.R
@@ -140,21 +141,21 @@ internal class EnvironmentViewModelTest {
 
     private fun environments() = listOf(
         EnvironmentUI(
-            environment = Environment.Dev("devUrl", BASE_URL, "apiKey"),
+            environment = Environment.Dev("devUrl", BASE_URL, BffApiKey("apiKey")),
             isEnabled = true,
             isSelected = true,
             enableUrlChange = false,
             label = StringResource.fromId(R.string.environment_dev)
         ),
         EnvironmentUI(
-            environment = Environment.PreProd("preProdUrl", BASE_URL, "apiKey"),
+            environment = Environment.PreProd("preProdUrl", BASE_URL, BffApiKey("apiKey")),
             isEnabled = false,
             isSelected = false,
             enableUrlChange = false,
             label = StringResource.fromId(R.string.environment_pre_prod)
         ),
         EnvironmentUI(
-            environment = Environment.Custom("customUrl", BASE_URL, "apiKey"),
+            environment = Environment.Custom("customUrl", BASE_URL, BffApiKey("apiKey")),
             isEnabled = true,
             isSelected = false,
             enableUrlChange = true,

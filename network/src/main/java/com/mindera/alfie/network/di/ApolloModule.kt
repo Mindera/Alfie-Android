@@ -56,6 +56,8 @@ internal object ApolloModule {
             .okHttpClient(okHttpClient)
             // Logging comes first, so it logs each request before the API key is added to it.
             .addHttpInterceptor(LoggingInterceptor(level = BODY))
+            // Built here, not injected like the interceptors below: its key belongs to the environment
+            // read above, which is only known when the client is built.
             .addHttpInterceptor(AuthorizationInterceptor(apiKey = environment.apiKey))
             .addInterceptor(networkStatusInterceptor)
             .addInterceptor(retryInterceptor)

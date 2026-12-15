@@ -4,6 +4,7 @@ import com.apollographql.apollo.api.http.HttpMethod
 import com.apollographql.apollo.api.http.HttpRequest
 import com.apollographql.apollo.api.http.HttpResponse
 import com.apollographql.apollo.network.http.HttpInterceptorChain
+import com.mindera.alfie.core.environment.model.BffApiKey
 import io.mockk.coEvery
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
@@ -14,11 +15,15 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import kotlin.test.assertEquals
 
+// The key is a constructor value, not a dependency, so the subject is built here rather than with
+// @InjectMockKs like the other interceptor tests.
 @ExtendWith(MockKExtension::class)
 internal class AuthorizationInterceptorTest {
 
     @MockK
     lateinit var chain: HttpInterceptorChain
+
+    private val subject = AuthorizationInterceptor(apiKey = BffApiKey(API_KEY))
 
     private val sent = slot<HttpRequest>()
 
@@ -29,27 +34,31 @@ internal class AuthorizationInterceptorTest {
 
     @Test
     fun `WHEN an API key is configured THEN the request carries it as a Bearer Authorization header`() = runTest {
-        AuthorizationInterceptor(apiKey = "8f3e1c2a-test-key").intercept(request(), chain)
+        subject.intercept(request(), chain)
 
-        assertEquals(listOf("Bearer 8f3e1c2a-test-key"), sent.captured.headerValues("Authorization"))
+        assertEquals(listOf("Bearer $API_KEY"), sent.captured.headerValues(AUTHORIZATION))
     }
 
     @Test
     fun `WHEN an API key is configured THEN the request keeps its other headers`() = runTest {
-        AuthorizationInterceptor(apiKey = "8f3e1c2a-test-key").intercept(
-            request(headers = mapOf("X-APOLLO-OPERATION-NAME" to "ProductList")),
-            chain
-        )
+        subject.intercept(request(headers = mapOf("X-APOLLO-OPERATION-NAME" to "ProductList")), chain)
 
         assertEquals(listOf("ProductList"), sent.captured.headerValues("X-APOLLO-OPERATION-NAME"))
+    }
+
+    @Test
+    fun `WHEN the request already has an Authorization header THEN the key replaces it`() = runTest {
+        subject.intercept(request(headers = mapOf("authorization" to "Bearer stale")), chain)
+
+        assertEquals(listOf("Bearer $API_KEY"), sent.captured.headerValues(AUTHORIZATION))
     }
 
     // A build with no key configured still reaches a BFF started with AUTH_DISABLED=true.
     @Test
     fun `WHEN no API key is configured THEN the request carries no Authorization header`() = runTest {
-        AuthorizationInterceptor(apiKey = "").intercept(request(), chain)
+        AuthorizationInterceptor(apiKey = BffApiKey.None).intercept(request(), chain)
 
-        assertEquals(emptyList(), sent.captured.headerValues("Authorization"))
+        assertEquals(emptyList(), sent.captured.headerValues(AUTHORIZATION))
     }
 
     private fun request(headers: Map<String, String> = emptyMap()) =
@@ -59,4 +68,9 @@ internal class AuthorizationInterceptorTest {
 
     private fun HttpRequest.headerValues(name: String) =
         headers.filter { it.name.equals(name, ignoreCase = true) }.map { it.value }
+
+    private companion object {
+        const val API_KEY = "8f3e1c2a-test-key"
+        const val AUTHORIZATION = "Authorization"
+    }
 }

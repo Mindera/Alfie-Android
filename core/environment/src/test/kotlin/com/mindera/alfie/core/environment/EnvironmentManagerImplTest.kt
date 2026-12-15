@@ -1,5 +1,6 @@
 package com.mindera.alfie.core.environment
 
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.BuildConfiguration
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.environment.model.Environments
@@ -22,9 +23,9 @@ private const val DEV_URL = "devUrl"
 private const val PRE_PROD_URL = "preProdUrl"
 private const val PROD_URL = "prodUrl"
 private const val CUSTOM_URL = "customUrl"
-private const val DEV_API_KEY = "devApiKey"
-private const val PRE_PROD_API_KEY = "preProdApiKey"
-private const val PROD_API_KEY = "prodApiKey"
+private val DEV_API_KEY = BffApiKey("devApiKey")
+private val PRE_PROD_API_KEY = BffApiKey("preProdApiKey")
+private val PROD_API_KEY = BffApiKey("prodApiKey")
 
 @ExtendWith(MockKExtension::class)
 internal class EnvironmentManagerImplTest {

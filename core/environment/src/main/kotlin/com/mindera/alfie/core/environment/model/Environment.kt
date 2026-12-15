@@ -1,19 +1,18 @@
 package com.mindera.alfie.core.environment.model
 
 /**
- * A BFF the app can talk to. [apiKey] is the BFF API key the app sends to it, from build config; empty
- * when none is configured.
+ * A BFF the app can talk to, and the [BffApiKey] the app sends to it.
  */
 sealed class Environment(
     open val graphQLUrl: String,
     open val webUrl: String,
-    open val apiKey: String
+    open val apiKey: BffApiKey
 ) {
 
     data class Dev(
         override val graphQLUrl: String,
         override val webUrl: String,
-        override val apiKey: String
+        override val apiKey: BffApiKey
     ) : Environment(
         graphQLUrl = graphQLUrl,
         webUrl = webUrl,
@@ -23,7 +22,7 @@ sealed class Environment(
     data class PreProd(
         override val graphQLUrl: String,
         override val webUrl: String,
-        override val apiKey: String
+        override val apiKey: BffApiKey
     ) : Environment(
         graphQLUrl = graphQLUrl,
         webUrl = webUrl,
@@ -33,7 +32,7 @@ sealed class Environment(
     data class Prod(
         override val graphQLUrl: String,
         override val webUrl: String,
-        override val apiKey: String
+        override val apiKey: BffApiKey
     ) : Environment(
         graphQLUrl = graphQLUrl,
         webUrl = webUrl,
@@ -43,7 +42,7 @@ sealed class Environment(
     data class Custom(
         override val graphQLUrl: String,
         override val webUrl: String,
-        override val apiKey: String
+        override val apiKey: BffApiKey
     ) : Environment(
         graphQLUrl = graphQLUrl,
         webUrl = webUrl,

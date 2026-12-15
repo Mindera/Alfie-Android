@@ -3,6 +3,7 @@ package com.mindera.alfie.di
 import android.content.Context
 import com.mindera.alfie.BuildConfig
 import com.mindera.alfie.R
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.BuildConfiguration
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.environment.model.Environments
@@ -33,17 +34,17 @@ internal abstract class ApplicationModule {
                 dev = Environment.Dev(
                     graphQLUrl = BuildConfig.DevGraphQL,
                     webUrl = BuildConfig.DevWeb,
-                    apiKey = BuildConfig.DevApiKey
+                    apiKey = BffApiKey(BuildConfig.DevApiKey)
                 ),
                 preProd = Environment.PreProd(
                     graphQLUrl = BuildConfig.PreProdGraphQL,
                     webUrl = BuildConfig.PreProdWeb,
-                    apiKey = BuildConfig.PreProdApiKey
+                    apiKey = BffApiKey(BuildConfig.PreProdApiKey)
                 ),
                 prod = Environment.Prod(
                     graphQLUrl = BuildConfig.ProdGraphQL,
                     webUrl = BuildConfig.ProdWeb,
-                    apiKey = BuildConfig.ProdApiKey
+                    apiKey = BffApiKey(BuildConfig.ProdApiKey)
                 )
             )
         )
