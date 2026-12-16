@@ -39,12 +39,14 @@ internal abstract class ApplicationModule {
                 preProd = Environment.PreProd(
                     graphQLUrl = BuildConfig.PreProdGraphQL,
                     webUrl = BuildConfig.PreProdWeb,
-                    apiKey = BffApiKey(BuildConfig.PreProdApiKey)
+                    // TODO(ALFMOB-336): send PreProd and Prod keys once these are real deployed BFFs. Until then
+                    // they get no key, as on iOS (README, "BFF API key").
+                    apiKey = BffApiKey.None
                 ),
                 prod = Environment.Prod(
                     graphQLUrl = BuildConfig.ProdGraphQL,
                     webUrl = BuildConfig.ProdWeb,
-                    apiKey = BffApiKey(BuildConfig.ProdApiKey)
+                    apiKey = BffApiKey.None
                 )
             )
         )

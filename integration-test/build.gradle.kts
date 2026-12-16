@@ -1,7 +1,6 @@
 import com.mindera.alfie.buildconvention.AppConfig
 import com.mindera.alfie.buildconvention.BuildType
-import com.mindera.alfie.buildconvention.Environment
-import com.mindera.alfie.buildconvention.bffApiKey
+import com.mindera.alfie.buildconvention.devBffApiKey
 import com.mindera.alfie.buildconvention.javaStringLiteral
 import com.mindera.alfie.buildconvention.module.ProjectModule
 
@@ -14,7 +13,7 @@ android {
 
     defaultConfig {
         // The Mock BFF is the app's Dev environment, so the tests send the Dev key, as the app does.
-        buildConfigField("String", "BFF_API_KEY", javaStringLiteral(bffApiKey(Environment.Dev)))
+        buildConfigField("String", "BFF_API_KEY", javaStringLiteral(devBffApiKey()))
     }
 
     buildFeatures {

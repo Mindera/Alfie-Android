@@ -56,32 +56,26 @@ PLATFORM=mock BFF_API_KEYS=<your key>:android MOCK_ASSETS_BASE_URL=http://10.0.2
 The BFF rejects a request without a valid API key, and takes the calling channel from the key; a
 Customer can only sign in through a key with a channel. The app sends the current environment's key
 on every BFF request as `Authorization: Bearer <key>`, from one place: `AuthorizationInterceptor` in
-`:network`.
+`:network`. A request that already has an `Authorization` header keeps it.
 
-Each environment's key is build config and never lives in source control. Set it as:
+Only the Dev environment (`10.0.2.2:4000`, your local BFF) has a key. Set `ALFIE_BFF_API_KEY_DEV` to
+any key you started your local BFF with (`BFF_API_KEYS=<key>:android`). The debug menu's **Custom**
+environment sends the same key. PreProd and Prod send no key until they are real deployed BFFs
+(ALFMOB-336). The iOS app works the same way, so no build needs a key, and CI needs no secret for one.
 
-| Environment | Property | Where the key comes from |
-|---|---|---|
-| Dev (`10.0.2.2:4000`) | `ALFIE_BFF_API_KEY_DEV` | Any key you started your local BFF with (`BFF_API_KEYS=<key>:android`). |
-| PreProd | `ALFIE_BFF_API_KEY_PREPROD` | Issued by the BFF team out-of-band. |
-| Prod | `ALFIE_BFF_API_KEY_PROD` | Issued by the BFF team out-of-band. |
-
-The build reads each property from the first of these that sets it:
+The build reads `ALFIE_BFF_API_KEY_DEV` from the first of these that sets it:
 
 1. A Gradle property: `-PALFIE_BFF_API_KEY_DEV=<key>` on the command line, or a line in
    `~/.gradle/gradle.properties`.
 2. An environment variable of the same name.
 3. The root `local.properties` (per checkout, git-ignored), e.g. `ALFIE_BFF_API_KEY_DEV=<key>`.
 
-Never put a key in the committed `gradle.properties`. Rebuild after changing a key: it is baked into
-`BuildConfig`. An environment with no key sends none, which only a BFF started with
-`AUTH_DISABLED=true` accepts, so beta and release builds fail when the PreProd or Prod key is not set;
-debug and UI test builds don't need one. The debug menu's **Custom** environment sends the Dev key.
+Never put a key in the committed `gradle.properties`. Rebuild after changing the key: it is baked into
+`BuildConfig`. Without a key the app sends none, which only a BFF started with `AUTH_DISABLED=true`
+accepts.
 
-CI needs no key of its own for the Mock BFF: `ci.yml` makes a throwaway one per run (see
-[Integration tests](#integration-tests-mock-bff)). The deploy workflows read the PreProd and Prod keys
-from the `ALFIE_BFF_API_KEY_PREPROD` and `ALFIE_BFF_API_KEY_PROD` repository secrets. To issue or
-rotate a key, see the BFF's README, "BFF authentication".
+CI makes a throwaway key per run for the Mock BFF (see [Integration tests](#integration-tests-mock-bff)).
+To issue or rotate a key, see the BFF's README, "BFF authentication".
 
 #### Updating the GraphQL schema
 
@@ -469,8 +463,6 @@ required checks on `main` (repo ruleset), and a filtered-out required check neve
 - [deploy_beta] (`.github/workflows/deploy_beta.yml`) — on pushes to `main`: detekt + unit tests +
   beta build + Firebase App Distribution to the `Mindera, Alfie` groups.
 - A release workflow isn't wired up yet; the `deploy_release` lane exists in the Fastfile.
-- Both deploy workflows build with the PreProd and Prod BFF API keys from the
-  `ALFIE_BFF_API_KEY_PREPROD` and `ALFIE_BFF_API_KEY_PROD` secrets (see [BFF API key](#bff-api-key)).
 
 #### Firebase App Tester Groups
 

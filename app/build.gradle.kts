@@ -6,7 +6,6 @@ import com.mindera.alfie.buildconvention.Environment
 import com.mindera.alfie.buildconvention.extension.betaImplementation
 import com.mindera.alfie.buildconvention.extension.uiTestImplementation
 import com.mindera.alfie.buildconvention.module.ProjectModule
-import com.mindera.alfie.buildconvention.requireBffApiKeysForDistributedBuilds
 import com.mindera.alfie.buildconvention.setEnvironmentsFields
 
 plugins {
@@ -85,9 +84,6 @@ android {
         }
     }
 }
-
-// Beta and release builds fail without the PreProd and Prod keys (README, "BFF API key").
-requireBffApiKeysForDistributedBuilds()
 
 dependencies {
     debugImplementation(project(ProjectModule.debugOperational))
