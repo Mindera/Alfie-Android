@@ -47,10 +47,10 @@ internal class AuthorizationInterceptorTest {
     }
 
     @Test
-    fun `WHEN the request already has an Authorization header THEN the key replaces it`() = runTest {
-        subject.intercept(request(headers = mapOf("authorization" to "Bearer stale")), chain)
+    fun `WHEN the request already has an Authorization header THEN it is kept`() = runTest {
+        subject.intercept(request(headers = mapOf("authorization" to "Bearer customer-token")), chain)
 
-        assertEquals(listOf("Bearer $API_KEY"), sent.captured.headerValues(AUTHORIZATION))
+        assertEquals(listOf("Bearer customer-token"), sent.captured.headerValues(AUTHORIZATION))
     }
 
     // A build with no key configured still reaches a BFF started with AUTH_DISABLED=true.

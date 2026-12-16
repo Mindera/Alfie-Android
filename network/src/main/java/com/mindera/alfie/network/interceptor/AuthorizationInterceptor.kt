@@ -1,6 +1,5 @@
 package com.mindera.alfie.network.interceptor
 
-import com.apollographql.apollo.api.http.HttpHeader
 import com.apollographql.apollo.api.http.HttpRequest
 import com.apollographql.apollo.api.http.HttpResponse
 import com.apollographql.apollo.network.http.HttpInterceptor
@@ -14,16 +13,20 @@ import com.mindera.alfie.core.environment.model.BffApiKey
  * The key is the current environment's, from build config (see the README, "BFF API key"). With no
  * key configured, no header is sent, which only a BFF started with `AUTH_DISABLED=true` accepts.
  *
- * The header is replaced, never added to: a request carries one credential, and a signed-in
- * customer's token will take the key's place in this header.
+ * The key is the fallback credential. A request that already has an `Authorization` header, such
+ * as a call made with a customer token, keeps it: the key never overwrites a token, and a request
+ * never carries two credentials.
  */
 internal class AuthorizationInterceptor(private val apiKey: BffApiKey) : HttpInterceptor {
 
     override suspend fun intercept(request: HttpRequest, chain: HttpInterceptorChain): HttpResponse {
-        if (!apiKey.isConfigured) return chain.proceed(request)
-        val headers = request.headers.filterNot { it.name.equals(AUTHORIZATION_HEADER, ignoreCase = true) } +
-            HttpHeader(AUTHORIZATION_HEADER, "$BEARER_PREFIX${apiKey.value}")
-        return chain.proceed(request.newBuilder().headers(headers).build())
+        val hasCredential = request.headers.any { it.name.equals(AUTHORIZATION_HEADER, ignoreCase = true) }
+        if (!apiKey.isConfigured || hasCredential) return chain.proceed(request)
+        return chain.proceed(
+            request.newBuilder()
+                .addHeader(AUTHORIZATION_HEADER, "$BEARER_PREFIX${apiKey.value}")
+                .build()
+        )
     }
 
     private companion object {
