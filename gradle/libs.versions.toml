@@ -47,6 +47,14 @@ mlkitBarcode = "17.3.0"
 mockk = "1.14.12"
 moshi = "1.15.2"
 paging = "3.3.5"
+patched-bouncycastle = "1.85"
+patched-commonsLang3 = "3.18.0"
+patched-freemarker = "2.3.35"
+patched-guava = "33.7.2-jre"
+patched-httpclient = "4.5.14"
+patched-jdom2 = "2.0.6.1"
+patched-jose4j = "0.9.6"
+patched-playServicesBasement = "18.0.2"
 protobufLite = "4.36.2"
 protobufPlugin = "0.10.1"
 protobufProtoc = "21.0-rc-1"
@@ -140,6 +148,16 @@ moshiKotlin = { group = "com.squareup.moshi", name = "moshi-kotlin", version.ref
 paging = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
 paging-testing = { group = "androidx.paging", name = "paging-testing", version.ref = "paging" }
 paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
+patched-bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "patched-bouncycastle" }
+patched-bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "patched-bouncycastle" }
+patched-bouncycastle-bcutil = { group = "org.bouncycastle", name = "bcutil-jdk18on", version.ref = "patched-bouncycastle" }
+patched-commonsLang3 = { group = "org.apache.commons", name = "commons-lang3", version.ref = "patched-commonsLang3" }
+patched-freemarker = { group = "org.freemarker", name = "freemarker", version.ref = "patched-freemarker" }
+patched-guava = { group = "com.google.guava", name = "guava", version.ref = "patched-guava" }
+patched-httpclient = { group = "org.apache.httpcomponents", name = "httpclient", version.ref = "patched-httpclient" }
+patched-jdom2 = { group = "org.jdom", name = "jdom2", version.ref = "patched-jdom2" }
+patched-jose4j = { group = "org.bitbucket.b_c", name = "jose4j", version.ref = "patched-jose4j" }
+patched-playServicesBasement = { group = "com.google.android.gms", name = "play-services-basement", version.ref = "patched-playServicesBasement" }
 protobuf-lite = { group = "com.google.protobuf", name = "protobuf-kotlin-lite", version.ref = "protobufLite" }
 protobuf-protoc = { group = "com.google.protobuf", name = "protoc", version.ref = "protobufProtoc" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
@@ -155,6 +173,20 @@ turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine
 window = { group = "androidx.window", name = "window", version.ref = "window" }
 work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 zoomable = { group = "net.engawapg.lib", name = "zoomable", version.ref = "zoomable" }
+
+[bundles]
+patchedTransitives = [
+    "patched-bouncycastle-bcpkix",
+    "patched-bouncycastle-bcprov",
+    "patched-bouncycastle-bcutil",
+    "patched-commonsLang3",
+    "patched-freemarker",
+    "patched-guava",
+    "patched-httpclient",
+    "patched-jdom2",
+    "patched-jose4j",
+    "patched-playServicesBasement",
+]
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

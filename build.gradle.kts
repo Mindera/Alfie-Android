@@ -1,6 +1,14 @@
 import io.gitlab.arturbosch.detekt.DetektCreateBaselineTask
 
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+buildscript {
+    dependencies {
+        constraints {
+            libs.bundles.patchedTransitives.get().forEach { add("classpath", it) }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.junit5) apply false
@@ -19,6 +27,14 @@ plugins {
 dependencies {
     detektPlugins(libs.detekt.formatter)
     detektPlugins(libs.detekt.compose)
+}
+
+allprojects {
+    configurations.configureEach {
+        if (isCanBeDeclared) {
+            libs.bundles.patchedTransitives.get().forEach { project.dependencies.constraints.add(name, it) }
+        }
+    }
 }
 
 extra.set("versionNameConfig", "0.8.1")
