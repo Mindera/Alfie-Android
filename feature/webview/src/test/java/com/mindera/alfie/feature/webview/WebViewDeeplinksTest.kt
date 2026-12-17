@@ -4,6 +4,7 @@ import com.mindera.alfie.core.commons.string.StringResource
 import com.mindera.alfie.core.deeplink.DeeplinkHandler
 import com.mindera.alfie.core.deeplink.DeeplinkResult
 import com.mindera.alfie.core.environment.EnvironmentManager
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.navigation.arguments.webview.webViewNavArgs
 import com.mindera.alfie.feature.webview.destinations.WebViewScreenDestination
@@ -23,7 +24,7 @@ class WebViewDeeplinksTest {
 
     // A web URL unlike the link's host, so the test proves the page comes from the current environment.
     private val environmentManager = mockk<EnvironmentManager> {
-        coEvery { current() } returns Environment.Prod(graphQLUrl = "", webUrl = "https://web.example")
+        coEvery { current() } returns Environment.Prod(graphQLUrl = "", webUrl = "https://web.example", apiKey = BffApiKey.None)
     }
 
     private val deeplinkHandler = DeeplinkHandler(setOf(WebViewDeeplinks(environmentManager)))

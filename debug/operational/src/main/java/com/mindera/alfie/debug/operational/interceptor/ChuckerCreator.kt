@@ -9,5 +9,13 @@ internal class ChuckerCreator @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    fun create() = ChuckerInterceptor(context)
+    // Every BFF request carries the BFF API key in Authorization, and release builds include Chucker
+    // too, so Chucker never shows it.
+    fun create() = ChuckerInterceptor.Builder(context)
+        .redactHeaders(AUTHORIZATION_HEADER)
+        .build()
+
+    private companion object {
+        const val AUTHORIZATION_HEADER = "Authorization"
+    }
 }

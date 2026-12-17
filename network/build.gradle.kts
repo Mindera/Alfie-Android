@@ -42,8 +42,10 @@ apollo {
         packageName.set("${AppConfig.applicationId}.graphql.bff")
         schemaFiles.from(file("src/main/graphql/schema-new.graphqls"))
         srcDir(file("src/main/graphql/bff"))
+        // Run by hand against a local BFF with auth off (README, "Updating the GraphQL schema"). Gradle
+        // runs on the host, so this is localhost, not the emulator's 10.0.2.2.
         introspection {
-            endpointUrl.set("http://10.0.2.2:4000/graphql")
+            endpointUrl.set("http://localhost:4000/graphql")
             schemaFile.set(file("src/main/graphql/schema-new.graphqls"))
         }
     }

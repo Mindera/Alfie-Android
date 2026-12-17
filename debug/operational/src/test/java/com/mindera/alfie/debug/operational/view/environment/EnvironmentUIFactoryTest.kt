@@ -2,6 +2,7 @@ package com.mindera.alfie.debug.operational.view.environment
 
 import com.mindera.alfie.core.commons.string.StringResource
 import com.mindera.alfie.core.environment.EnvironmentManager
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.environment.model.Environments
 import com.mindera.alfie.core.test.CoroutineExtension
@@ -31,10 +32,10 @@ internal class EnvironmentUIFactoryTest {
 
     @Test
     fun `invoke - then get all the environments`() = runTest {
-        val dev = Environment.Dev("devUrl", BASE_URL)
-        val preProd = Environment.PreProd("preProdUrl", BASE_URL)
-        val prod = Environment.Prod("prodUrl", BASE_URL)
-        val custom = Environment.Custom("customUrl", BASE_URL)
+        val dev = Environment.Dev("devUrl", BASE_URL, BffApiKey("apiKey"))
+        val preProd = Environment.PreProd("preProdUrl", BASE_URL, BffApiKey("apiKey"))
+        val prod = Environment.Prod("prodUrl", BASE_URL, BffApiKey("apiKey"))
+        val custom = Environment.Custom("customUrl", BASE_URL, BffApiKey("apiKey"))
         coEvery { environmentManager.current() } returns dev
         coEvery { environmentManager.environments() } returns Environments(
             dev = dev,

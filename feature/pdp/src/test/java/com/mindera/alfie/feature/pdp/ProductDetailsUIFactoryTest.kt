@@ -2,6 +2,7 @@ package com.mindera.alfie.feature.pdp
 
 import com.mindera.alfie.core.commons.dispatcher.DispatcherProvider
 import com.mindera.alfie.core.environment.EnvironmentManager
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.designsystem.component.price.PriceType
 import com.mindera.alfie.designsystem.component.sizingbutton.SizingButtonProperties
@@ -56,7 +57,7 @@ class ProductDetailsUIFactoryTest {
         MockKAnnotations.init(this)
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { dispatcherProvider.default() } returns Dispatchers.Main
-        coEvery { environmentManager.current() } returns Environment.Prod(graphQLUrl = "", webUrl = BASE_URL)
+        coEvery { environmentManager.current() } returns Environment.Prod(graphQLUrl = "", webUrl = BASE_URL, apiKey = BffApiKey.None)
     }
 
     @After

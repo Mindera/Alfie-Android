@@ -3,6 +3,7 @@ package com.mindera.alfie.di
 import android.content.Context
 import com.mindera.alfie.BuildConfig
 import com.mindera.alfie.R
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.BuildConfiguration
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.environment.model.Environments
@@ -30,9 +31,23 @@ internal abstract class ApplicationModule {
             applicationId = BuildConfig.APPLICATION_ID,
             debug = BuildConfig.DEBUG,
             environments = Environments(
-                dev = Environment.Dev(graphQLUrl = BuildConfig.DevGraphQL, webUrl = BuildConfig.DevWeb),
-                preProd = Environment.PreProd(graphQLUrl = BuildConfig.PreProdGraphQL, webUrl = BuildConfig.PreProdWeb),
-                prod = Environment.Prod(graphQLUrl = BuildConfig.ProdGraphQL, webUrl = BuildConfig.ProdWeb)
+                dev = Environment.Dev(
+                    graphQLUrl = BuildConfig.DevGraphQL,
+                    webUrl = BuildConfig.DevWeb,
+                    apiKey = BffApiKey(BuildConfig.DevApiKey)
+                ),
+                preProd = Environment.PreProd(
+                    graphQLUrl = BuildConfig.PreProdGraphQL,
+                    webUrl = BuildConfig.PreProdWeb,
+                    // TODO(ALFMOB-384): send PreProd and Prod keys once these are real deployed BFFs. Until then
+                    // they get no key, as on iOS (README, "BFF API key").
+                    apiKey = BffApiKey.None
+                ),
+                prod = Environment.Prod(
+                    graphQLUrl = BuildConfig.ProdGraphQL,
+                    webUrl = BuildConfig.ProdWeb,
+                    apiKey = BffApiKey.None
+                )
             )
         )
     }

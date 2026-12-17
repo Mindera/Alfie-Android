@@ -22,6 +22,10 @@ import java.util.concurrent.TimeUnit
  * for the test APK — the app's network-security config is not packaged into a standalone library
  * test APK.
  *
+ * Every request sends [BuildConfig.BFF_API_KEY], the Dev environment's BFF API key, as the app does
+ * (`scripts/run-bff-tests.sh` starts the Mock BFF with that key). With no key configured, none is sent,
+ * which only a BFF started with `AUTH_DISABLED=true` accepts.
+ *
  * Each test is gated on BFF reachability ([assumeBffReachable]); when no BFF is up the test is
  * **skipped, not failed**, so the suite stays green on devices/CI without a backend. See the
  * README "Integration tests" section for how to start the BFF.
@@ -38,7 +42,10 @@ internal abstract class BffIntegrationTest {
 
     /** Builds a real client, runs [block] in a blocking coroutine, and always closes the client. */
     protected fun <T> withBff(block: suspend (ApolloClient) -> T): T {
-        val client = ApolloClient.Builder().serverUrl(BFF_URL).build()
+        val client = ApolloClient.Builder()
+            .serverUrl(BFF_URL)
+            .apply { authorization()?.let { addHttpHeader(AUTHORIZATION_HEADER, it) } }
+            .build()
         return try {
             runBlocking { block(client) }
         } finally {
@@ -55,11 +62,19 @@ internal abstract class BffIntegrationTest {
             .callTimeout(READINESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
         val body = """{"query":"{ __typename }"}""".toRequestBody(JSON_MEDIA_TYPE.toMediaType())
-        client.newCall(Request.Builder().url(BFF_URL).post(body).build())
+        val request = Request.Builder()
+            .url(BFF_URL)
+            .apply { authorization()?.let { header(AUTHORIZATION_HEADER, it) } }
+            .post(body)
+            .build()
+        client.newCall(request)
             .execute()
-            .use { it.isSuccessful }
+            // A 401 is a BFF that is up but refuses the key: the tests run and fail on it, not skip.
+            .use { it.isSuccessful || it.code == HTTP_UNAUTHORIZED }
     }.onFailure { android.util.Log.w("BffIntegration", "readiness check failed for $BFF_URL", it) }
         .getOrDefault(false)
+
+    private fun authorization(): String? = BuildConfig.BFF_API_KEY.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
     companion object {
         /** Emulator → host alias for the local BFF (NestJS, port 4000, `/graphql`). */
@@ -67,5 +82,7 @@ internal abstract class BffIntegrationTest {
 
         private const val READINESS_TIMEOUT_SECONDS = 3L
         private const val JSON_MEDIA_TYPE = "application/json"
+        private const val AUTHORIZATION_HEADER = "Authorization"
+        private const val HTTP_UNAUTHORIZED = 401
     }
 }

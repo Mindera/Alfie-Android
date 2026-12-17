@@ -1,5 +1,6 @@
 package com.mindera.alfie.core.environment
 
+import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.core.environment.model.BuildConfiguration
 import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.core.environment.model.Environments
@@ -22,6 +23,9 @@ private const val DEV_URL = "devUrl"
 private const val PRE_PROD_URL = "preProdUrl"
 private const val PROD_URL = "prodUrl"
 private const val CUSTOM_URL = "customUrl"
+private val DEV_API_KEY = BffApiKey("devApiKey")
+private val PRE_PROD_API_KEY = BffApiKey("preProdApiKey")
+private val PROD_API_KEY = BffApiKey("prodApiKey")
 
 @ExtendWith(MockKExtension::class)
 internal class EnvironmentManagerImplTest {
@@ -116,12 +120,40 @@ internal class EnvironmentManagerImplTest {
         assertEquals(CUSTOM_URL, result.graphQLUrl)
     }
 
+    // A Custom environment is a developer's own BFF, such as the local BFF on the machine's LAN IP.
+    @Test
+    fun `current - given debug when the proto is custom then should send the dev api key`() = runTest {
+        debugRunner.isRelease = false
+        val slot = slot<(EnvironmentProto, String?) -> Environment>()
+        coEvery { debugPreferencesDataSource.getEnvironment(capture(slot)) } coAnswers {
+            slot.captured.invoke(EnvironmentProto.CUSTOM, CUSTOM_URL)
+        }
+
+        val result = subject.current()
+
+        assertEquals(DEV_API_KEY, result.apiKey)
+    }
+
+    @Test
+    fun `custom - given the current env is not custom then should send the dev api key`() = runTest {
+        debugRunner.isRelease = false
+        val slot = slot<(EnvironmentProto, String?) -> Environment>()
+        coEvery { debugPreferencesDataSource.getEnvironment(capture(slot)) } coAnswers {
+            slot.captured.invoke(EnvironmentProto.DEV, "")
+        }
+        coEvery { debugPreferencesDataSource.getCustomUrl() } returns CUSTOM_URL
+
+        val result = subject.custom()
+
+        assertEquals(DEV_API_KEY, result.apiKey)
+    }
+
     @Test
     fun `environments - then should return the environments from the build config`() {
         val expected = Environments(
-            dev = Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL),
-            preProd = Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL),
-            prod = Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL)
+            dev = Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL, apiKey = DEV_API_KEY),
+            preProd = Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL, apiKey = PRE_PROD_API_KEY),
+            prod = Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL, apiKey = PROD_API_KEY)
         )
 
         val result = subject.environments()
@@ -175,7 +207,7 @@ internal class EnvironmentManagerImplTest {
         val slot = slot<() -> EnvironmentProto>()
         coEvery { debugPreferencesDataSource.updateEnvironment(capture(slot)) } returns Unit
 
-        subject.update(Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL))
+        subject.update(Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL, apiKey = DEV_API_KEY))
 
         val result = slot.captured.invoke()
 
@@ -187,7 +219,7 @@ internal class EnvironmentManagerImplTest {
         val slot = slot<() -> EnvironmentProto>()
         coEvery { debugPreferencesDataSource.updateEnvironment(capture(slot)) } returns Unit
 
-        subject.update(Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL))
+        subject.update(Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL, apiKey = PRE_PROD_API_KEY))
 
         val result = slot.captured.invoke()
 
@@ -199,7 +231,7 @@ internal class EnvironmentManagerImplTest {
         val slot = slot<() -> EnvironmentProto>()
         coEvery { debugPreferencesDataSource.updateEnvironment(capture(slot)) } returns Unit
 
-        subject.update(Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL))
+        subject.update(Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL, apiKey = PROD_API_KEY))
 
         val result = slot.captured.invoke()
 
@@ -212,7 +244,7 @@ internal class EnvironmentManagerImplTest {
         coEvery { debugPreferencesDataSource.updateEnvironment(capture(slot)) } returns Unit
         coEvery { debugPreferencesDataSource.updateCustomUrl(CUSTOM_URL) } returns Unit
 
-        subject.update(Environment.Custom(graphQLUrl = CUSTOM_URL, webUrl = WEB_URL))
+        subject.update(Environment.Custom(graphQLUrl = CUSTOM_URL, webUrl = WEB_URL, apiKey = DEV_API_KEY))
 
         val result = slot.captured.invoke()
 
@@ -227,9 +259,9 @@ internal class EnvironmentManagerImplTest {
         applicationId = "123",
         debug = false,
         environments = Environments(
-            dev = Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL),
-            preProd = Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL),
-            prod = Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL)
+            dev = Environment.Dev(graphQLUrl = DEV_URL, webUrl = WEB_URL, apiKey = DEV_API_KEY),
+            preProd = Environment.PreProd(graphQLUrl = PRE_PROD_URL, webUrl = WEB_URL, apiKey = PRE_PROD_API_KEY),
+            prod = Environment.Prod(graphQLUrl = PROD_URL, webUrl = WEB_URL, apiKey = PROD_API_KEY)
         )
     )
 }
