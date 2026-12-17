@@ -24,12 +24,12 @@ enum class Environment(
         buildType = BuildType.DEBUG
     ),
     PreProd(
-        // TODO(ALFMOB-336): Replace with real PreProd BFF URL once confirmed by the BFF team.
+        // TODO(ALFMOB-384): Replace with real PreProd BFF URL once confirmed by the BFF team.
         url = "https://api-preprod.alfie.com/graphql",
         buildType = BuildType.BETA
     ),
     Prod(
-        // TODO(ALFMOB-336): Replace with real Prod BFF URL once confirmed by the BFF team.
+        // TODO(ALFMOB-384): Replace with real Prod BFF URL once confirmed by the BFF team.
         url = "https://api.alfie.com/graphql",
         buildType = BuildType.RELEASE
     );
@@ -42,7 +42,7 @@ enum class Environment(
  * none does: the app then sends no key, which only a BFF started with `AUTH_DISABLED=true` accepts.
  *
  * Only Dev has a key, as on iOS. PreProd and Prod send none until they're real deployed BFFs
- * (ALFMOB-336), so no build needs a key it can't get.
+ * (ALFMOB-384), so no build needs a key it can't get.
  */
 fun Project.devBffApiKey(): String {
     val property = DEV_BFF_API_KEY_PROPERTY

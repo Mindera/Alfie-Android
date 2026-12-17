@@ -61,7 +61,7 @@ on every BFF request as `Authorization: Bearer <key>`, from one place: `Authoriz
 Only the Dev environment (`10.0.2.2:4000`, your local BFF) has a key. Set `ALFIE_BFF_API_KEY_DEV` to
 any key you started your local BFF with (`BFF_API_KEYS=<key>:android`). The debug menu's **Custom**
 environment sends the same key. PreProd and Prod send no key until they are real deployed BFFs
-(ALFMOB-336). The iOS app works the same way, so no build needs a key, and CI needs no secret for one.
+(ALFMOB-384), as on iOS. So no build needs a key, and CI needs no secret for one.
 
 The build reads `ALFIE_BFF_API_KEY_DEV` from the first of these that sets it:
 
