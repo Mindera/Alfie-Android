@@ -1,0 +1,20 @@
+# The platform's Sign-in method. Asked every time sign-in opens: never cached.
+query CustomerLoginMethod {
+    customerLoginMethod
+}
+
+# Password sign-in. `cartId` is not sent, so a guest Bag isn't carried into the Customer's session.
+mutation CustomerLoginWithPassword($email: String!, $password: String!) {
+    customerLoginWithPassword(email: $email, password: $password) {
+        token
+        expiresAt
+    }
+}
+
+# Always its own operation: a guest's `me` error would null every other field sent with it.
+query Me {
+    me {
+        email
+        firstName
+    }
+}

@@ -5,6 +5,7 @@ import com.mindera.alfie.core.navigation.arguments.wishlist.wishlistNavArgs
 import com.mindera.alfie.core.ui.test.ACCOUNT_ADDRESS_BOOK_SECTION
 import com.mindera.alfie.core.ui.test.ACCOUNT_MY_DETAILS_SECTION
 import com.mindera.alfie.core.ui.test.ACCOUNT_MY_ORDERS_SECTION
+import com.mindera.alfie.core.ui.test.ACCOUNT_SIGN_IN_SECTION
 import com.mindera.alfie.core.ui.test.ACCOUNT_SIGN_OUT_SECTION
 import com.mindera.alfie.core.ui.test.ACCOUNT_WALLET_SECTION
 import com.mindera.alfie.core.ui.test.ACCOUNT_WISHLIST_SECTION
@@ -15,6 +16,13 @@ import com.mindera.alfie.feature.uievent.UIEvent
 
 // TODO Remove this value when all options are implemented
 private val noActionImplemented = object : UIEvent.Custom {}
+
+internal val SignIn = NavigationButtonUI(
+    title = R.string.account_sign_in,
+    icon = AlfieIcons.Account,
+    uiEvent = UIEvent.Base.NavigateToScreen(screen = Screen.SignIn),
+    testTag = ACCOUNT_SIGN_IN_SECTION
+)
 
 internal val MyDetails = NavigationButtonUI(
     title = R.string.account_my_details,
@@ -51,6 +59,7 @@ internal val Wishlist = NavigationButtonUI(
     testTag = ACCOUNT_WISHLIST_SECTION
 )
 
+// TODO(ALFMOB-612, Sign out): sign out of the customer session.
 internal val SignOut = NavigationButtonUI(
     title = R.string.account_sign_out,
     icon = AlfieIcons.Exit,

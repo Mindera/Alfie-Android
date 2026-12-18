@@ -1,7 +1,9 @@
 package com.mindera.alfie.feature.account.factory
 
 import com.mindera.alfie.core.commons.dispatcher.DispatcherProvider
-import com.mindera.alfie.feature.account.model.AccountUI
+import com.mindera.alfie.feature.account.signedInAccountUI
+import com.mindera.alfie.feature.account.signedOutAccountUI
+import com.mindera.alfie.repository.customer.CustomerSession
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.RelaxedMockK
@@ -28,19 +30,12 @@ class AccountUIFactoryTest {
     }
 
     @Test
-    fun `WHEN factory is invoked THEN return complete options list`() = runTest {
-        val expected = AccountUI(
-            items = listOf(
-                MyDetails,
-                MyOrders,
-                Wallet,
-                MyAddressBook,
-                Wishlist,
-                SignOut
-            )
-        )
-        val result = subject()
+    fun `WHEN signed out THEN Sign in leads the menu, with no greeting and no Sign out`() = runTest {
+        assertEquals(signedOutAccountUI, subject(CustomerSession.SignedOut))
+    }
 
-        assertEquals(expected, result)
+    @Test
+    fun `WHEN signed in THEN greets the Customer and Sign out ends the menu`() = runTest {
+        assertEquals(signedInAccountUI(name = "Casey"), subject(CustomerSession.SignedIn(displayName = "Casey")))
     }
 }

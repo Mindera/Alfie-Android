@@ -40,6 +40,14 @@ const val ACCOUNT_WALLET_SECTION = "wallet-section"
 const val ACCOUNT_ADDRESS_BOOK_SECTION = "address-book-section"
 const val ACCOUNT_WISHLIST_SECTION = "wishlist-section"
 const val ACCOUNT_SIGN_OUT_SECTION = "sign-out-section"
+const val ACCOUNT_SIGN_IN_SECTION = "sign-in-section"
+const val ACCOUNT_GREETING = "account-greeting"
+
+// Sign in
+const val SIGN_IN_EMAIL_FIELD = "sign-in-email"
+const val SIGN_IN_PASSWORD_FIELD = "sign-in-password"
+const val SIGN_IN_BUTTON = "sign-in-btn"
+const val SIGN_IN_ERROR = "sign-in-error"
 
 // PRODUCT CARD
 const val PRODUCT_CARD = "product-card"
