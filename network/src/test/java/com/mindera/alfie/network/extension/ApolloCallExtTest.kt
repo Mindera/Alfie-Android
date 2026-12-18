@@ -135,8 +135,6 @@ internal class ApolloCallExtTest {
 
     @Test
     fun `WHEN a GraphQL error response came with HTTP 401 THEN UnauthorizedException carries its code`() = runTest {
-        // The BFF's error-status plugin answers ERR_SESSION_EXPIRED with a 401 that Apollo still parses,
-        // because its content type is application/graphql-response+json.
         val error = Error.Builder(message = "Session expired").putExtension("code", "ERR_SESSION_EXPIRED").build()
         apolloResponse.setPrivatePropertyField("errors", listOf(error))
         apolloResponse.setPrivatePropertyField("executionContext", httpInfo(HTTP_CLIENT_ERROR_UNAUTHORIZED.code))

@@ -91,7 +91,6 @@ private fun List<HttpHeader>.retryAfter(): Duration? =
         ?.toLongOrNull()
         ?.seconds
 
-/** The BFF's `extensions.code` and `extensions.status` on the first GraphQL error. */
 private data class BffErrorExtensions(val code: String?, val status: Int?) {
     companion object {
         val NONE = BffErrorExtensions(code = null, status = null)
