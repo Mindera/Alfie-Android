@@ -61,6 +61,8 @@ internal object ApolloModule {
             .addHttpInterceptor(AuthorizationInterceptor(apiKey = environment.apiKey))
             .addInterceptor(networkStatusInterceptor)
             .addInterceptor(retryInterceptor)
+            // A rejected BFF response's body still carries `extensions.code`: ResponseExt reads and closes it.
+            .httpExposeErrorBody(true)
             .build()
     }
 }
