@@ -14,10 +14,8 @@ sealed class GraphNetworkException(override val message: String) : Exception(mes
 
     open val code: Int = 0
 
-    /** The BFF's `errors[].extensions.code` (e.g. `ERR_SESSION_EXPIRED`), when the response carried one. */
     open val extensionCode: String? = null
 
-    /** The BFF's `errors[].extensions.status`, when the response carried one. */
     open val extensionStatus: Int? = null
 
     data class BadRequestException(
