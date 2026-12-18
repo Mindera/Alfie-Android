@@ -130,7 +130,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          # The BFF says which Node it builds on; a hard-coded version broke when it moved to 22.
+          node-version-file: Alfie-BFF/.nvmrc
           cache: yarn
           cache-dependency-path: Alfie-BFF/yarn.lock
 
