@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older that API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+   Auto Backup rules for Android 11 and lower. See https://developer.android.com/guide/topics/data/autobackup
+   Keep the exclusions in step with data_extraction_rules.xml.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- The customer session is encrypted with a Keystore key that never leaves this device, so a
+         restored copy can't be read. -->
+    <exclude domain="file" path="datastore/customer_session.pb" />
 </full-backup-content>
