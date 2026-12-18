@@ -15,15 +15,18 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import kotlin.test.assertEquals
 
-// The key is a constructor value, not a dependency, so the subject is built here rather than with
-// @InjectMockKs like the other interceptor tests.
+// The key and the token source are constructor values, not dependencies, so the subject is built here
+// rather than with @InjectMockKs like the other interceptor tests.
 @ExtendWith(MockKExtension::class)
 internal class AuthorizationInterceptorTest {
 
     @MockK
     lateinit var chain: HttpInterceptorChain
 
-    private val subject = AuthorizationInterceptor(apiKey = BffApiKey(API_KEY))
+    // Null while signed out.
+    private var customerToken: String? = null
+
+    private val subject = AuthorizationInterceptor(apiKey = BffApiKey(API_KEY), customerToken = { customerToken })
 
     private val sent = slot<HttpRequest>()
 
@@ -33,7 +36,7 @@ internal class AuthorizationInterceptorTest {
     }
 
     @Test
-    fun `WHEN an API key is configured THEN the request carries it as a Bearer Authorization header`() = runTest {
+    fun `WHEN signed out THEN the request carries the API key as a Bearer Authorization header`() = runTest {
         subject.intercept(request(), chain)
 
         assertEquals(listOf("Bearer $API_KEY"), sent.captured.headerValues(AUTHORIZATION))
@@ -47,16 +50,45 @@ internal class AuthorizationInterceptorTest {
     }
 
     @Test
-    fun `WHEN the request already has an Authorization header THEN it is kept`() = runTest {
-        subject.intercept(request(headers = mapOf("authorization" to "Bearer customer-token")), chain)
+    fun `WHEN signed in THEN the request carries the customer token instead of the API key`() = runTest {
+        customerToken = CUSTOMER_TOKEN
 
-        assertEquals(listOf("Bearer customer-token"), sent.captured.headerValues(AUTHORIZATION))
+        subject.intercept(request(), chain)
+
+        assertEquals(listOf("Bearer $CUSTOMER_TOKEN"), sent.captured.headerValues(AUTHORIZATION))
+    }
+
+    @Test
+    fun `WHEN signed in with no API key configured THEN the request still carries the customer token`() = runTest {
+        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { CUSTOMER_TOKEN }).intercept(request(), chain)
+
+        assertEquals(listOf("Bearer $CUSTOMER_TOKEN"), sent.captured.headerValues(AUTHORIZATION))
+    }
+
+    @Test
+    fun `WHEN the Shopper signs out THEN the next request carries the API key again`() = runTest {
+        customerToken = CUSTOMER_TOKEN
+        subject.intercept(request(), chain)
+
+        customerToken = null
+        subject.intercept(request(), chain)
+
+        assertEquals(listOf("Bearer $API_KEY"), sent.captured.headerValues(AUTHORIZATION))
+    }
+
+    @Test
+    fun `WHEN the request already has an Authorization header THEN it is kept`() = runTest {
+        customerToken = CUSTOMER_TOKEN
+
+        subject.intercept(request(headers = mapOf("authorization" to "Bearer caller-credential")), chain)
+
+        assertEquals(listOf("Bearer caller-credential"), sent.captured.headerValues(AUTHORIZATION))
     }
 
     // A build with no key configured still reaches a BFF started with AUTH_DISABLED=true.
     @Test
-    fun `WHEN no API key is configured THEN the request carries no Authorization header`() = runTest {
-        AuthorizationInterceptor(apiKey = BffApiKey.None).intercept(request(), chain)
+    fun `WHEN signed out with no API key configured THEN the request carries no Authorization header`() = runTest {
+        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { null }).intercept(request(), chain)
 
         assertEquals(emptyList(), sent.captured.headerValues(AUTHORIZATION))
     }
@@ -71,6 +103,7 @@ internal class AuthorizationInterceptorTest {
 
     private companion object {
         const val API_KEY = "8f3e1c2a-test-key"
+        const val CUSTOMER_TOKEN = "customer-token"
         const val AUTHORIZATION = "Authorization"
     }
 }
