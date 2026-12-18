@@ -3,6 +3,7 @@ package com.mindera.alfie.navigation
 import androidx.compose.runtime.Immutable
 import com.mindera.alfie.core.navigation.NestedNavGraph
 import com.mindera.alfie.feature.account.destinations.AccountScreenDestination
+import com.mindera.alfie.feature.account.destinations.SignInScreenDestination
 import com.mindera.alfie.feature.bag.destinations.BagScreenDestination
 import com.mindera.alfie.feature.debug.destinations.DebugScreenDestination
 import com.mindera.alfie.feature.home.destinations.HomeScreenDestination
@@ -37,6 +38,7 @@ class NavGraphs @Inject constructor(
             ProductListScreenDestination,
             ScannerScreenDestination,
             ShopScreenDestination,
+            SignInScreenDestination,
             WebViewScreenDestination,
             WishlistScreenDestination
         ).associateBy { it.route }
