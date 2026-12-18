@@ -56,9 +56,11 @@ PLATFORM=mock BFF_API_KEYS=<your key>:android MOCK_ASSETS_BASE_URL=http://10.0.2
 ### BFF API key
 
 The BFF rejects a request without a valid API key, and takes the calling channel from the key; a
-Customer can only sign in through a key with a channel. The app sends the current environment's key
-on every BFF request as `Authorization: Bearer <key>`, from one place: `AuthorizationInterceptor` in
-`:network`. A request that already has an `Authorization` header keeps it.
+Customer can only sign in through a key with a channel. Signed out, the app sends the current
+environment's key on every BFF request as `Authorization: Bearer <key>`. Signed in, it sends the
+Customer's token in the same header instead (see [Customer session](#customer-session)). Both come from
+one place: `AuthorizationInterceptor` in `:network`. A request that already has an `Authorization`
+header keeps it.
 
 Only the Dev environment (`10.0.2.2:4000`, your local BFF) has a key. Set `ALFIE_BFF_API_KEY_DEV` to
 any key you started your local BFF with (`BFF_API_KEYS=<key>:android`). The debug menu's **Custom**
@@ -101,6 +103,20 @@ Commit the updated schema file with the operation that needs it.
 
 Add `.graphql` files under `network/src/main/graphql/bff/`. Apollo Kotlin generates Kotlin code on
 build, in `com.mindera.alfie.graphql.bff`.
+
+### Customer session
+
+`CustomerSessionRepository` (`:domain:repository`, implemented in `:data`) is the only place that knows
+the Customer's token. It is the app-wide signed-in or signed-out state, and runs Password sign-in:
+`customerLoginWithPassword`, then `me` in its own operation for the name the Account tab greets.
+
+- The token, its `expiresAt` and the greeting name live in `customer_session.pb`, a DataStore file
+  encrypted with an AES-GCM key kept in the Android Keystore. It is excluded from backups and device
+  transfer (`app/src/main/res/xml`), because the key never leaves the device.
+- The BFF client reads the token from the session on every call, so the Bag's cart calls send it too.
+- Sign in on the Mock BFF needs auth on: start it with `BFF_API_KEYS=<key>:android` and build with that
+  key as `ALFIE_BFF_API_KEY_DEV`. With `AUTH_DISABLED=true` there is no channel, so no Customer can sign
+  in. The seeded Customers and their password are in [Seed anchors](#seed-anchors).
 
 ### Real device setup
 
