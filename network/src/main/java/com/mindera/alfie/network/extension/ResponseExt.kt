@@ -46,6 +46,15 @@ private const val EXTENSION_STATUS = "status"
 private const val ERRORS = "errors"
 private const val EXTENSIONS = "extensions"
 
+// The BFF answers these codes with this HTTP status (its error-http-status plugin). When a response has
+// several errors, the one whose code set the status is the one read.
+private val HTTP_STATUS_BY_BFF_CODE = mapOf(
+    "UNAUTHENTICATED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
+    "ERR_UNAUTHENTICATED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
+    "ERR_SESSION_EXPIRED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
+    "ERR_RATE_LIMITED" to HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code
+)
+
 fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
     hasErrors().not() && exception == null && data == null -> {
         InvalidResponseException(message = "Call successful, but response body is null")
@@ -56,25 +65,29 @@ fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
             code = httpException.statusCode,
             message = httpException.message.orEmpty(),
             retryAfter = httpException.headers.retryAfter(),
-            extensions = BffErrorExtensions.fromErrorBody(httpException.body)
+            extensions = BffErrorExtensions.fromErrorBody(httpException.body, httpException.statusCode)
         )
     }
     else -> {
-        val firstError = errors?.first()
-        val errorMessage = firstError?.message.orEmpty()
         // A GraphQL error response can still come with a non-2xx status: the BFF answers its
         // session codes with 401 and too many sign-in attempts with 429, and Apollo parses them
         // because they are `application/graphql-response+json`. That status wins over the message.
         val httpInfo = executionContext[HttpInfo]
         val httpErrorCode = httpInfo?.statusCode?.takeUnless { it in HTTP_SUCCESS_MIN_CODE..HTTP_SUCCESS_MAX_CODE }
+        val error = errors?.explaining(httpErrorCode) { it.extensions }
+        val errorMessage = error?.message.orEmpty()
         mapException(
             code = httpErrorCode ?: errorMessage.errorCodeFromDigits(),
             message = errorMessage,
             retryAfter = httpInfo?.headers?.retryAfter(),
-            extensions = BffErrorExtensions.from(firstError?.extensions)
+            extensions = BffErrorExtensions.from(error?.extensions)
         )
     }
 }
+
+private fun <E> List<E>.explaining(httpStatus: Int?, extensions: (E) -> Map<*, *>?): E? =
+    firstOrNull { httpStatus != null && HTTP_STATUS_BY_BFF_CODE[extensions(it)?.get(EXTENSION_CODE)] == httpStatus }
+        ?: firstOrNull()
 
 private fun String.errorCodeFromDigits(): Int {
     val extractedCode = filter(Char::isDigit)
@@ -107,12 +120,13 @@ private data class BffErrorExtensions(val code: String?, val status: Int?) {
          * extensions are read from it. A body that isn't one carries no extensions. The body is
          * always closed.
          */
-        fun fromErrorBody(body: BufferedSource?): BffErrorExtensions = body?.use {
+        fun fromErrorBody(body: BufferedSource?, httpStatus: Int): BffErrorExtensions = body?.use {
             runCatching {
                 val response = AnyAdapter.fromJson(it.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
-                val firstError = (response?.get(ERRORS) as? List<*>)?.firstOrNull() as? Map<*, *>
+                val errors = (response?.get(ERRORS) as? List<*>)?.filterIsInstance<Map<*, *>>()
+                val error = errors?.explaining(httpStatus) { error -> error[EXTENSIONS] as? Map<*, *> }
                 @Suppress("UNCHECKED_CAST")
-                from(firstError?.get(EXTENSIONS) as? Map<String, Any?>)
+                from(error?.get(EXTENSIONS) as? Map<String, Any?>)
             }.getOrNull()
         } ?: NONE
     }
