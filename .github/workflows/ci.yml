@@ -130,7 +130,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          # The BFF says which Node it builds on; a hard-coded version broke when it moved to 22.
+          node-version-file: Alfie-BFF/.nvmrc
           cache: yarn
           cache-dependency-path: Alfie-BFF/yarn.lock
 
@@ -144,7 +145,8 @@ jobs:
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: Alfie-BFF/node_modules
-          key: bff-node-modules-${{ runner.os }}-${{ hashFiles('Alfie-BFF/yarn.lock') }}
+          # Node is part of the key: modules installed on one Node may not load on the next.
+          key: bff-node-modules-${{ runner.os }}-${{ hashFiles('Alfie-BFF/.nvmrc', 'Alfie-BFF/yarn.lock') }}
 
       - name: Write google-services.json
         env:
