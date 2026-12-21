@@ -145,7 +145,8 @@ jobs:
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: Alfie-BFF/node_modules
-          key: bff-node-modules-${{ runner.os }}-${{ hashFiles('Alfie-BFF/yarn.lock') }}
+          # Node is part of the key: modules installed on one Node may not load on the next.
+          key: bff-node-modules-${{ runner.os }}-${{ hashFiles('Alfie-BFF/.nvmrc', 'Alfie-BFF/yarn.lock') }}
 
       - name: Write google-services.json
         env:
