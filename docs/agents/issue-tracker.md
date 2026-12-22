@@ -50,8 +50,12 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue whose body starts with `Jira: ALFMOB-<id>`. If no Jira ticket is known, ask
-for the key; omit the line only when the user confirms there is none.
+Create a GitHub issue whose body starts with a link to the Jira ticket, never the bare key:
+
+`Jira: [ALFMOB-<id>](https://mindera.atlassian.net/browse/ALFMOB-<id>)`
+
+Link any other key on that line, such as a parent ticket, the same way. If no Jira ticket is known,
+ask for the key; omit the line only when the user confirms there is none.
 
 ## When a skill says "fetch the relevant ticket"
 
