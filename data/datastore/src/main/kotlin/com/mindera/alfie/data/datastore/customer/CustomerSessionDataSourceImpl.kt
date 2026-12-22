@@ -32,4 +32,10 @@ internal class CustomerSessionDataSourceImpl @Inject constructor(
             }
         }
     }
+
+    override suspend fun clearSession() {
+        withContext(dispatcherProvider.io()) {
+            dataStore.updateData { CustomerSessionProto.getDefaultInstance() }
+        }
+    }
 }

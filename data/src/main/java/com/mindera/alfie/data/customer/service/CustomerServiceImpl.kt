@@ -3,6 +3,7 @@ package com.mindera.alfie.data.customer.service
 import com.apollographql.apollo.ApolloClient
 import com.mindera.alfie.graphql.bff.CustomerLoginMethodQuery
 import com.mindera.alfie.graphql.bff.CustomerLoginWithPasswordMutation
+import com.mindera.alfie.graphql.bff.CustomerLogoutMutation
 import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
 import com.mindera.alfie.network.extension.unwrap
@@ -29,4 +30,8 @@ internal class CustomerServiceImpl @Inject constructor(
     // The response is the Customer's email and name.
     override suspend fun getMe(token: String): Result<MeQuery.Me> =
         query(MeQuery()).withCustomerToken(token).sensitive().unwrap().map { it.me }
+
+    // The request carries the token.
+    override suspend fun logout(token: String): Result<Boolean> =
+        mutate(CustomerLogoutMutation()).withCustomerToken(token).sensitive().unwrap().map { it.customerLogout }
 }

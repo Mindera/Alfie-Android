@@ -8,6 +8,7 @@ import com.mindera.alfie.data.toRepositoryResult
 import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
 import com.mindera.alfie.network.interceptor.CustomerTokenSource
+import com.mindera.alfie.repository.bag.BagRepository
 import com.mindera.alfie.repository.customer.CustomerSession
 import com.mindera.alfie.repository.customer.CustomerSessionRepository
 import com.mindera.alfie.repository.customer.SignInMethod
@@ -44,15 +45,15 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
     private val customerService: CustomerService,
     private val sessionStore: CustomerSessionDataSource,
     private val environmentManager: EnvironmentManager,
-    private val clock: Clock
+    private val clock: Clock,
+    private val bagRepository: BagRepository
 ) : CustomerSessionRepository, CustomerTokenSource {
 
     // Null until read from the store. A failed read leaves it null, so the next call reads again.
     private val session = MutableStateFlow<Loaded?>(null)
     private val loadMutex = Mutex()
 
-    // Sign-ins run one at a time.
-    private val signInMutex = Mutex()
+    private val sessionMutex = Mutex()
 
     override fun getSession(): Flow<CustomerSession> = flow {
         // A failed read shows signed out until a later read succeeds.
@@ -68,26 +69,55 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
         customerService.getLoginMethod().mapCatching { it.toSignInMethod() }.toRepositoryResult()
 
     override suspend fun signInWithPassword(email: String, password: String): RepositoryResult<Unit> =
-        signInMutex.withLock {
+        sessionMutex.withLock {
             val login = customerService.loginWithPassword(email = email, password = password)
                 .getOrElse { return@withLock Result.failure<Unit>(it).toRepositoryResult() }
 
             // Once the BFF has signed the Customer in, the sign-in finishes even if the Shopper leaves
             // sign-in: they come back signed in.
             withContext(NonCancellable) {
-                // Without `me` there's no one to greet: the sign-in fails and the token is dropped.
-                customerService.getMe(login.token).map { me ->
-                    signIn(
-                        StoredCustomerSession(
-                            token = login.token,
-                            expiresAt = login.expiresAt,
-                            displayName = me.displayName(),
-                            bffUrl = environmentManager.current().graphQLUrl
+                customerService.getMe(login.token)
+                    // Without `me` there's no one to greet: the sign-in fails, and ends its session on the BFF.
+                    .onFailure { logOut(login.token) }
+                    .map { me ->
+                        signIn(
+                            StoredCustomerSession(
+                                token = login.token,
+                                expiresAt = login.expiresAt,
+                                displayName = me.displayName(),
+                                bffUrl = environmentManager.current().graphQLUrl
+                            )
                         )
-                    )
-                }.toRepositoryResult()
+                    }
+                    .toRepositoryResult()
             }
         }
+
+    // Leaving the screen mustn't stop a sign-out half-way: the token would come back at the next launch, and
+    // the session would stay open on the BFF.
+    override suspend fun signOut() {
+        withContext(NonCancellable) {
+            val token = sessionMutex.withLock {
+                load().stored?.token?.also { forgetSession() }
+            } ?: return@withContext
+            // Outside the lock, so a sign-in right after an offline sign-out doesn't wait on this call.
+            logOut(token)
+        }
+    }
+
+    private suspend fun logOut(token: String) {
+        customerService.logout(token)
+            .onFailure { Timber.w(it, "customerLogout failed: the device is signed out anyway") }
+    }
+
+    // A token that can't be deleted comes back at the next launch, so the failure is logged; the
+    // session is signed out until then either way.
+    private suspend fun forgetSession() {
+        session.value = Loaded(null)
+        attempt { sessionStore.clearSession() }
+            .onFailure { Timber.e(it, "Couldn't delete the customer session") }
+        bagRepository.clearBag()
+    }
 
     private suspend fun signIn(stored: StoredCustomerSession) {
         // Under the load lock, so a read of the store still in flight can't overwrite it.

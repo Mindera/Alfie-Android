@@ -59,10 +59,12 @@ internal val Wishlist = NavigationButtonUI(
     testTag = ACCOUNT_WISHLIST_SECTION
 )
 
-// TODO(ALFMOB-612, Sign out): sign out of the customer session.
+/** Sign out has no screen: the Account view model signs out when this entry is opened. */
+internal data object SignOutAction : UIEvent.Custom
+
 internal val SignOut = NavigationButtonUI(
     title = R.string.account_sign_out,
     icon = AlfieIcons.Exit,
-    uiEvent = noActionImplemented,
+    uiEvent = SignOutAction,
     testTag = ACCOUNT_SIGN_OUT_SECTION
 )

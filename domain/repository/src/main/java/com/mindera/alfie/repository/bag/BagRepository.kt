@@ -28,4 +28,10 @@ interface BagRepository {
 
     /** Removes the line with this Cart line id, whatever its quantity. */
     suspend fun removeFromBag(lineId: String): RepositoryResult<Bag>
+
+    /**
+     * Forgets the device's Cart, for Sign out: the Bag is empty at once, and the next add starts a new
+     * Cart. The Cart itself stays on the BFF.
+     */
+    suspend fun clearBag()
 }

@@ -39,4 +39,11 @@ internal class FakeCustomerSessionRepository : CustomerSessionRepository {
         session.value = CustomerSession.SignedIn(displayName = signedInName)
         return RepositoryResult.Success(Unit)
     }
+
+    var signOutCalls = 0
+
+    override suspend fun signOut() {
+        signOutCalls++
+        session.value = CustomerSession.SignedOut
+    }
 }

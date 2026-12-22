@@ -18,3 +18,8 @@ query Me {
         firstName
     }
 }
+
+# Ends the session at the BFF and the platform: the token stops working at once.
+mutation CustomerLogout {
+    customerLogout
+}
