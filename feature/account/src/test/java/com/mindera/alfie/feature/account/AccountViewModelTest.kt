@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.mindera.alfie.core.commons.dispatcher.DispatcherProvider
 import com.mindera.alfie.core.test.CoroutineExtension
 import com.mindera.alfie.feature.account.factory.AccountUIFactory
+import com.mindera.alfie.feature.account.factory.SignOutAction
 import com.mindera.alfie.feature.account.model.AccountEvent
 import com.mindera.alfie.feature.account.model.AccountUIState
 import com.mindera.alfie.feature.uievent.UIEvent
@@ -46,6 +47,21 @@ class AccountViewModelTest {
 
             assertEquals(AccountUIState.Loaded(signedInAccountUI(name = "Casey")), awaitItem())
         }
+    }
+
+    @Test
+    fun `WHEN the Shopper taps Sign out THEN signs out and the Account tab offers Sign in again`() = runTest {
+        customerSession.session.value = CustomerSession.SignedIn(displayName = "Casey")
+        val subject = setupViewModel()
+
+        subject.state.test {
+            assertEquals(AccountUIState.Loaded(signedInAccountUI(name = "Casey")), expectMostRecentItem())
+
+            subject.handleEvent(AccountEvent.OpenEntry(SignOutAction))
+
+            assertEquals(AccountUIState.Loaded(signedOutAccountUI), awaitItem())
+        }
+        assertEquals(1, customerSession.signOutCalls)
     }
 
     @Test

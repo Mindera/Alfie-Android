@@ -57,4 +57,15 @@ class CartSessionDataSourceImplTest {
 
         assertEquals("cart-1", transform.captured(CartSessionProto.getDefaultInstance()).cartId)
     }
+
+    @Test
+    fun `clearCartId - clears the stored Cart id`() = runTest {
+        val transform = slot<suspend (CartSessionProto) -> CartSessionProto>()
+        val stored = CartSessionProto.newBuilder().setCartId("cart-1").build()
+        coEvery { dataStore.updateData(capture(transform)) } coAnswers { transform.captured(stored) }
+
+        subject.clearCartId()
+
+        assertEquals("", transform.captured(stored).cartId)
+    }
 }
