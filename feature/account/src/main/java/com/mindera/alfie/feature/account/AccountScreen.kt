@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -16,12 +18,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.mindera.alfie.core.navigation.DirectionProvider
 import com.mindera.alfie.core.ui.event.ClickEventOneArg
+import com.mindera.alfie.core.ui.test.ACCOUNT_GREETING
 import com.mindera.alfie.designsystem.component.bottombar.BottomBarState
 import com.mindera.alfie.designsystem.component.loading.Loading
 import com.mindera.alfie.designsystem.component.loading.LoadingType
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomHostState
 import com.mindera.alfie.designsystem.component.topbar.TopBarState
 import com.mindera.alfie.designsystem.theme.Theme
+import com.mindera.alfie.designsystem.tokens.LocalTheme
 import com.mindera.alfie.feature.account.component.NavigationButton
 import com.mindera.alfie.feature.account.factory.MyAddressBook
 import com.mindera.alfie.feature.account.factory.MyDetails
@@ -108,6 +112,17 @@ private fun AccountScreenLoaded(
     accountUI: AccountUI
 ) {
     LazyColumn {
+        accountUI.greetingName?.let { name ->
+            item {
+                Text(
+                    text = stringResource(R.string.account_greeting, name),
+                    style = LocalTheme.current.typography.heading.xSmall,
+                    modifier = Modifier
+                        .padding(Theme.spacing.spacing16)
+                        .testTag(ACCOUNT_GREETING)
+                )
+            }
+        }
         items(accountUI.items.size) { index ->
             val item = accountUI.items[index]
             NavigationButton(
@@ -126,6 +141,7 @@ private fun AccountScreenPreview() {
             onEvent = {},
             state = Loaded(
                 accountUI = AccountUI(
+                    greetingName = "Casey",
                     items = listOf(
                         MyDetails,
                         MyOrders,

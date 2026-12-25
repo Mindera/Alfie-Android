@@ -15,4 +15,5 @@ dependencies {
     implementation(project(ProjectModule.repository))
     implementation(project(ProjectModule.dataDatabase))
     implementation(project(ProjectModule.dataDatastore))
+    implementation(project(ProjectModule.coreEnvironment))
 }

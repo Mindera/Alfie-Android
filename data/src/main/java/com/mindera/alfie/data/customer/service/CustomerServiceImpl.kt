@@ -1,0 +1,32 @@
+package com.mindera.alfie.data.customer.service
+
+import com.apollographql.apollo.ApolloClient
+import com.mindera.alfie.graphql.bff.CustomerLoginMethodQuery
+import com.mindera.alfie.graphql.bff.CustomerLoginWithPasswordMutation
+import com.mindera.alfie.graphql.bff.MeQuery
+import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
+import com.mindera.alfie.network.extension.unwrap
+import com.mindera.alfie.network.graphql.GraphService
+import com.mindera.alfie.network.interceptor.sensitive
+import com.mindera.alfie.network.interceptor.withCustomerToken
+import javax.inject.Inject
+
+internal class CustomerServiceImpl @Inject constructor(
+    apolloClient: ApolloClient
+) : GraphService(apolloClient), CustomerService {
+
+    override suspend fun getLoginMethod(): Result<CustomerLoginMethod> =
+        query(CustomerLoginMethodQuery()).unwrap().map { it.customerLoginMethod }
+
+    override suspend fun loginWithPassword(
+        email: String,
+        password: String
+    ): Result<CustomerLoginWithPasswordMutation.CustomerLoginWithPassword> =
+        // The request carries the password and the response the token.
+        mutate(CustomerLoginWithPasswordMutation(email = email, password = password)).sensitive().unwrap()
+            .map { it.customerLoginWithPassword }
+
+    // The response is the Customer's email and name.
+    override suspend fun getMe(token: String): Result<MeQuery.Me> =
+        query(MeQuery()).withCustomerToken(token).sensitive().unwrap().map { it.me }
+}

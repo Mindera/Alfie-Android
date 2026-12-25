@@ -7,4 +7,17 @@
     <string name="account_my_address_book">My Address Book</string>
     <string name="account_wishlist">Wishlist</string>
     <string name="account_sign_out">Sign Out</string>
+    <string name="account_sign_in">Sign In</string>
+    <string name="account_greeting">Hello, %1$s</string>
+
+    <!-- Sign in -->
+    <string name="sign_in_title">Sign in</string>
+    <string name="sign_in_email_label">Email</string>
+    <string name="sign_in_email_placeholder">Your email</string>
+    <string name="sign_in_password_label">Password</string>
+    <string name="sign_in_password_placeholder">Your password</string>
+    <string name="sign_in_button">Sign in</string>
+    <string name="sign_in_error_invalid_credentials">Email or password is incorrect</string>
+    <!-- TODO(ALFMOB-613, Hosted sign-in): replace with the platform's sign-in page. -->
+    <string name="sign_in_hosted_unavailable">Sign-in isn\'t available on this store yet</string>
 </resources>

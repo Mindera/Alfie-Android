@@ -47,16 +47,15 @@ internal class CartMapperTest {
     }
 
     @Test
-    fun `toDomain - WHEN the line has no image or product fields THEN they map to null`() {
+    fun `toDomain - WHEN the line has no image or optional product fields THEN they map to null`() {
         val cart = cart(
-            lineItem(image = null).copy(productId = null, variantId = null, sku = null, slug = null, name = null),
+            lineItem(image = null).copy(variantId = null, sku = null, slug = null, name = null),
             subtotal = 90.0
         )
 
         val line = cart.toDomain().lines.single()
 
         assertNull(line.image)
-        assertNull(line.productId)
         assertNull(line.variantId)
         assertNull(line.sku)
         assertNull(line.slug)

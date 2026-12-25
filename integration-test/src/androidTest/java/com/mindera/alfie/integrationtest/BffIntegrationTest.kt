@@ -2,6 +2,8 @@ package com.mindera.alfie.integrationtest
 
 import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.Query
+import com.mindera.alfie.core.environment.model.BffApiKey
+import com.mindera.alfie.network.graphql.bffHttp
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,11 +42,15 @@ internal abstract class BffIntegrationTest {
         )
     }
 
-    /** Builds a real client, runs [block] in a blocking coroutine, and always closes the client. */
-    protected fun <T> withBff(block: suspend (ApolloClient) -> T): T {
+    /**
+     * Builds a real client, runs [block] in a blocking coroutine, and always closes the client. The client
+     * has the app's HTTP setup ([bffHttp]), so its credentials come from the app's own interceptor: it
+     * sends [customerToken], the session's token, when given, else the API key.
+     */
+    protected fun <T> withBff(customerToken: String? = null, block: suspend (ApolloClient) -> T): T {
         val client = ApolloClient.Builder()
             .serverUrl(BFF_URL)
-            .apply { authorization()?.let { addHttpHeader(AUTHORIZATION_HEADER, it) } }
+            .bffHttp(apiKey = BffApiKey(BuildConfig.BFF_API_KEY), customerToken = { customerToken })
             .build()
         return try {
             runBlocking { block(client) }
@@ -73,6 +79,17 @@ internal abstract class BffIntegrationTest {
             .use { it.isSuccessful || it.code == HTTP_UNAUTHORIZED }
     }.onFailure { android.util.Log.w("BffIntegration", "readiness check failed for $BFF_URL", it) }
         .getOrDefault(false)
+
+    /**
+     * Skips a test that needs a Customer to sign in: only a BFF started with an API key has a channel to
+     * sign in through, so a BFF with auth off can't sign anyone in.
+     */
+    protected fun assumeCustomersCanSignIn() {
+        assumeTrue(
+            BuildConfig.BFF_API_KEY.isNotBlank(),
+            "No BFF API key configured, so no Customer can sign in — skipping. See the README's integration tests."
+        )
+    }
 
     private fun authorization(): String? = BuildConfig.BFF_API_KEY.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
