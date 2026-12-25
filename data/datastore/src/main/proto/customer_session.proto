@@ -14,4 +14,7 @@ message CustomerSessionProto {
 
     // The Customer's first name, or their email when they have none.
     string display_name = 3;
+
+    // The GraphQL URL of the BFF that issued the token. Another BFF doesn't know it.
+    string bff_url = 4;
 }

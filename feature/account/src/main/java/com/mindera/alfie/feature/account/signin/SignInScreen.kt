@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -136,6 +137,7 @@ private fun PasswordSignInForm(
                 keyboardType = KeyboardType.Email,
                 imeAction = ImeAction.Next
             ),
+            contentType = ContentType.EmailAddress + ContentType.Username,
             modifier = Modifier.testTag(SIGN_IN_EMAIL_FIELD)
         )
         TextField(
@@ -153,6 +155,7 @@ private fun PasswordSignInForm(
             ),
             keyboardActions = KeyboardActions(onDone = { onSignIn() }),
             visualTransformation = PasswordVisualTransformation(),
+            contentType = ContentType.Password,
             modifier = Modifier.testTag(SIGN_IN_PASSWORD_FIELD)
         )
         form.error?.let { error ->

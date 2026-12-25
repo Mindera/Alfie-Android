@@ -27,5 +27,9 @@ internal sealed interface SignInUiState {
 
         /** The only local check: both fields filled in. */
         val canSignIn: Boolean get() = email.isNotBlank() && password.isNotBlank() && !isSigningIn
+
+        // A log line or crash report that prints the form mustn't print the password.
+        override fun toString(): String =
+            "Password(email=$email, password=redacted, isSigningIn=$isSigningIn, error=$error)"
     }
 }

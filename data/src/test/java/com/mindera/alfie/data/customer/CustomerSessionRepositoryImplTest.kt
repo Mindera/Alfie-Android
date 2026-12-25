@@ -1,6 +1,9 @@
 package com.mindera.alfie.data.customer
 
 import app.cash.turbine.test
+import com.mindera.alfie.core.environment.EnvironmentManager
+import com.mindera.alfie.core.environment.model.BffApiKey
+import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.data.customer.service.CustomerService
 import com.mindera.alfie.data.datastore.customer.CustomerSessionDataSource
 import com.mindera.alfie.data.datastore.customer.StoredCustomerSession
@@ -12,21 +15,40 @@ import com.mindera.alfie.repository.customer.CustomerSession
 import com.mindera.alfie.repository.customer.SignInMethod
 import com.mindera.alfie.repository.result.ErrorType
 import com.mindera.alfie.repository.result.RepositoryResult
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 internal class CustomerSessionRepositoryImplTest {
 
     private val sessionStore = FakeSessionStore()
     private val customerService = FakeCustomerService()
+
+    // The debug menu can switch it; the app restarts when it does.
+    private var bffUrl = BFF_URL
+    private val environmentManager = mockk<EnvironmentManager> {
+        coEvery { current() } answers { Environment.Dev(graphQLUrl = bffUrl, webUrl = "", apiKey = BffApiKey.None) }
+    }
     private val subject = repository()
 
-    // The BFF client asks the session for the token on every call, as the real one does.
-    private fun repository() = CustomerSessionRepositoryImpl(customerService = customerService, sessionStore = sessionStore)
-        .also { customerService.tokenSource = it }
+    private fun repository() = CustomerSessionRepositoryImpl(
+        customerService = customerService,
+        sessionStore = sessionStore,
+        environmentManager = environmentManager,
+        clock = Clock.fixed(NOW, ZoneOffset.UTC)
+    )
 
     @Test
     fun `getSession - WHEN nothing is stored THEN signed out, sending no customer token`() = runTest {
@@ -64,8 +86,38 @@ internal class CustomerSessionRepositoryImplTest {
     fun `signInWithPassword - WHEN it succeeds THEN me and every later call send the customer token`() = runTest {
         subject.signInWithPassword(email = EMAIL, password = PASSWORD)
 
-        assertEquals(listOf<String?>(TOKEN), customerService.meTokens)
+        assertEquals(listOf(TOKEN), customerService.meTokens)
         assertEquals(TOKEN, subject.customerToken())
+    }
+
+    // `me` carries the token itself: no other call sends it before the sign-in has finished.
+    @Test
+    fun `signInWithPassword - WHILE me is in flight THEN other calls still send the API key`() = runTest {
+        val meAnswer = CompletableDeferred<Unit>()
+        customerService.meGate = meAnswer
+
+        val signIn = launch { subject.signInWithPassword(email = EMAIL, password = PASSWORD) }
+        runCurrent()
+
+        assertNull(subject.customerToken())
+        meAnswer.complete(Unit)
+        signIn.join()
+        assertEquals(TOKEN, subject.customerToken())
+    }
+
+    @Test
+    fun `signInWithPassword - WHEN the Shopper leaves during me THEN the sign-in still finishes and is stored`() = runTest {
+        val meAnswer = CompletableDeferred<Unit>()
+        customerService.meGate = meAnswer
+
+        val signIn = launch { subject.signInWithPassword(email = EMAIL, password = PASSWORD) }
+        runCurrent()
+        signIn.cancel()
+        meAnswer.complete(Unit)
+        signIn.join()
+
+        assertEquals(TOKEN, sessionStore.session?.token)
+        assertEquals(TOKEN, repository().customerToken())
     }
 
     @Test
@@ -91,7 +143,7 @@ internal class CustomerSessionRepositoryImplTest {
 
         assertEquals(INVALID_CREDENTIALS, assertIs<RepositoryResult.Error>(result).errorResult.extensionCode)
         assertSignedOut()
-        assertEquals(emptyList<String?>(), customerService.meTokens)
+        assertEquals(emptyList(), customerService.meTokens)
     }
 
     @Test
@@ -132,6 +184,66 @@ internal class CustomerSessionRepositoryImplTest {
     }
 
     @Test
+    fun `signInWithPassword - stores which BFF issued the token`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+        assertEquals(BFF_URL, sessionStore.session?.bffUrl)
+    }
+
+    @Test
+    fun `getSession - WHEN the stored session has expired THEN signed out, sending no customer token`() = runTest {
+        sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
+
+        assertSignedOut()
+    }
+
+    @Test
+    fun `getSession - WHEN the stored session is still valid THEN signed in`() = runTest {
+        sessionStore.session = stored(expiresAt = "2026-06-01T12:00:01+00:00")
+
+        subject.getSession().test {
+            assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+        }
+        assertEquals(TOKEN, subject.customerToken())
+    }
+
+    @Test
+    fun `getSession - WHEN another BFF issued the stored session THEN signed out, sending no customer token`() = runTest {
+        sessionStore.session = stored(bffUrl = "https://another-bff.invalid/graphql")
+
+        assertSignedOut()
+    }
+
+    @Test
+    fun `getSession - WHEN the store can't be read THEN signed out, and the next call reads it again`() = runTest {
+        sessionStore.session = stored()
+        sessionStore.readFailure = IOException("disk busy")
+
+        subject.getSession().test {
+            assertEquals(CustomerSession.SignedOut, awaitItem())
+
+            sessionStore.readFailure = null
+            assertEquals(TOKEN, subject.customerToken())
+            assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+        }
+    }
+
+    @Test
+    fun `customerToken - WHEN the first read is cancelled THEN the next call reads the store again`() = runTest {
+        sessionStore.session = stored()
+        sessionStore.readGate = CompletableDeferred()
+
+        val firstRead = launch { subject.customerToken() }
+        runCurrent()
+        firstRead.cancel()
+        firstRead.join()
+        sessionStore.readGate = null
+
+        assertTrue(firstRead.isCancelled)
+        assertEquals(TOKEN, subject.customerToken())
+    }
+
+    @Test
     fun `getSignInMethod - asks the BFF every time`() = runTest {
         assertEquals(RepositoryResult.Success(SignInMethod.PASSWORD), subject.getSignInMethod())
 
@@ -157,11 +269,22 @@ internal class CustomerSessionRepositoryImplTest {
         assertNull(subject.customerToken())
     }
 
+    private fun stored(expiresAt: String = EXPIRES_AT, bffUrl: String = BFF_URL) =
+        StoredCustomerSession(token = TOKEN, expiresAt = expiresAt, displayName = "Casey", bffUrl = bffUrl)
+
     private class FakeSessionStore : CustomerSessionDataSource {
         var session: StoredCustomerSession? = null
+        var readFailure: Throwable? = null
         var writeFailure: Throwable? = null
 
-        override suspend fun getSession(): StoredCustomerSession? = session
+        // When set, a read waits on it, so a test can cancel the read part-way.
+        var readGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun getSession(): StoredCustomerSession? {
+            readGate?.await()
+            readFailure?.let { throw it }
+            return session
+        }
 
         override suspend fun setSession(session: StoredCustomerSession) {
             writeFailure?.let { throw it }
@@ -169,10 +292,8 @@ internal class CustomerSessionRepositoryImplTest {
         }
     }
 
-    /** Records the token each `me` was sent with, reading it from the session as the BFF client does. */
+    /** Records the token each `me` was sent with. */
     private class FakeCustomerService : CustomerService {
-        lateinit var tokenSource: CustomerSessionRepositoryImpl
-
         var loginMethod = CustomerLoginMethod.PASSWORD
         var loginMethodFailure: Throwable? = null
         var loginMethodCalls = 0
@@ -182,7 +303,10 @@ internal class CustomerSessionRepositoryImplTest {
 
         var me = MeQuery.Me(email = EMAIL, firstName = "Casey")
         var meFailure: Throwable? = null
-        val meTokens = mutableListOf<String?>()
+        val meTokens = mutableListOf<String>()
+
+        // When set, `me` answers once it completes.
+        var meGate: CompletableDeferred<Unit>? = null
 
         override suspend fun getLoginMethod(): Result<CustomerLoginMethod> {
             loginMethodCalls++
@@ -198,8 +322,9 @@ internal class CustomerSessionRepositoryImplTest {
                 ?: Result.success(CustomerLoginWithPasswordMutation.CustomerLoginWithPassword(token = TOKEN, expiresAt = EXPIRES_AT))
         }
 
-        override suspend fun getMe(): Result<MeQuery.Me> {
-            meTokens += tokenSource.customerToken()
+        override suspend fun getMe(token: String): Result<MeQuery.Me> {
+            meTokens += token
+            meGate?.await()
             return meFailure?.let { Result.failure(it) } ?: Result.success(me)
         }
     }
@@ -209,6 +334,8 @@ internal class CustomerSessionRepositoryImplTest {
         const val PASSWORD = "mock-password"
         const val TOKEN = "customer-token"
         const val EXPIRES_AT = "2026-12-31T00:00:00Z"
+        const val BFF_URL = "http://10.0.2.2:4000/graphql"
+        val NOW: Instant = Instant.parse("2026-06-01T12:00:00Z")
         const val INVALID_CREDENTIALS = "ERR_INVALID_CREDENTIALS"
         const val RATE_LIMITED = "ERR_RATE_LIMITED"
     }

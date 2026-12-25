@@ -19,6 +19,7 @@ class CustomerSessionProtoSerializerTest {
         .setToken(TOKEN)
         .setExpiresAt("2026-12-31T00:00:00Z")
         .setDisplayName("Casey")
+        .setBffUrl("http://10.0.2.2:4000/graphql")
         .build()
 
     @Test

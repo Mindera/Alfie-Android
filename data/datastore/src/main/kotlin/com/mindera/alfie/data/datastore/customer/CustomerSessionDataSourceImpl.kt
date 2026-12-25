@@ -15,7 +15,9 @@ internal class CustomerSessionDataSourceImpl @Inject constructor(
     override suspend fun getSession(): StoredCustomerSession? = withContext(dispatcherProvider.io()) {
         dataStore.data.first()
             .takeIf { it.token.isNotEmpty() }
-            ?.let { StoredCustomerSession(token = it.token, expiresAt = it.expiresAt, displayName = it.displayName) }
+            ?.let {
+                StoredCustomerSession(token = it.token, expiresAt = it.expiresAt, displayName = it.displayName, bffUrl = it.bffUrl)
+            }
     }
 
     override suspend fun setSession(session: StoredCustomerSession) {
@@ -25,6 +27,7 @@ internal class CustomerSessionDataSourceImpl @Inject constructor(
                     .setToken(session.token)
                     .setExpiresAt(session.expiresAt)
                     .setDisplayName(session.displayName)
+                    .setBffUrl(session.bffUrl)
                     .build()
             }
         }

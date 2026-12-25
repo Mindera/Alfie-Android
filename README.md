@@ -110,10 +110,16 @@ build, in `com.mindera.alfie.graphql.bff`.
 the Customer's token. It is the app-wide signed-in or signed-out state, and runs Password sign-in:
 `customerLoginWithPassword`, then `me` in its own operation for the name the Account tab greets.
 
-- The token, its `expiresAt` and the greeting name live in `customer_session.pb`, a DataStore file
-  encrypted with an AES-GCM key kept in the Android Keystore. It is excluded from backups and device
-  transfer (`app/src/main/res/xml`), because the key never leaves the device.
+- The token, its `expiresAt`, the greeting name and the BFF that issued the token live in
+  `customer_session.pb`, a DataStore file encrypted with an AES-GCM key kept in the Android Keystore. It
+  is excluded from backups and device transfer (`app/src/main/res/xml`), because the key never leaves
+  the device.
+- A stored session past its `expiresAt`, or issued by another BFF (after switching environment in the
+  debug menu), counts as signed out.
 - The BFF client reads the token from the session on every call, so the Bag's cart calls send it too.
+  `me` during sign-in is sent with the new token itself (`withCustomerToken`), before the session holds it.
+- Calls that carry a password or a token are marked `sensitive()`: the client's logging and Chucker
+  skip them. Mark any new one too.
 - Sign in on the Mock BFF needs auth on: start it with `BFF_API_KEYS=<key>:android` and build with that
   key as `ALFIE_BFF_API_KEY_DEV`. With `AUTH_DISABLED=true` there is no channel, so no Customer can sign
   in. The seeded Customers and their password are in [Seed anchors](#seed-anchors).
