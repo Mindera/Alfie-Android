@@ -11,6 +11,8 @@ import com.mindera.alfie.graphql.bff.CustomerLoginWithPasswordMutation
 import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
 import com.mindera.alfie.network.exception.GraphNetworkException
+import com.mindera.alfie.repository.bag.Bag
+import com.mindera.alfie.repository.bag.BagRepository
 import com.mindera.alfie.repository.customer.CustomerSession
 import com.mindera.alfie.repository.customer.SignInMethod
 import com.mindera.alfie.repository.result.ErrorType
@@ -18,6 +20,7 @@ import com.mindera.alfie.repository.result.RepositoryResult
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -41,14 +44,17 @@ internal class CustomerSessionRepositoryImplTest {
     private val environmentManager = mockk<EnvironmentManager> {
         coEvery { current() } answers { Environment.Dev(graphQLUrl = bffUrl, webUrl = "", apiKey = BffApiKey.None) }
     }
+    private val bag = FakeBag()
     private val subject = repository()
 
+    // The BFF client asks the session for the token on every call, as the real one does.
     private fun repository() = CustomerSessionRepositoryImpl(
         customerService = customerService,
         sessionStore = sessionStore,
         environmentManager = environmentManager,
-        clock = Clock.fixed(NOW, ZoneOffset.UTC)
-    )
+        clock = Clock.fixed(NOW, ZoneOffset.UTC),
+        bagRepository = bag
+    ).also { customerService.tokenSource = it }
 
     @Test
     fun `getSession - WHEN nothing is stored THEN signed out, sending no customer token`() = runTest {
@@ -262,6 +268,102 @@ internal class CustomerSessionRepositoryImplTest {
         assertEquals(ErrorType.NETWORK, assertIs<RepositoryResult.Error>(result).errorResult.type)
     }
 
+    @Test
+    fun `signOut - signs out, deletes the token, empties the Bag and tells the BFF with the token`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+        subject.getSession().test {
+            assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+
+            subject.signOut()
+
+            assertEquals(CustomerSession.SignedOut, awaitItem())
+        }
+        assertNull(subject.customerToken())
+        assertNull(sessionStore.session)
+        assertEquals(1, bag.clearBagCalls)
+        assertEquals(listOf(TOKEN), customerService.logoutTokens)
+        // Already signed out on the device when the BFF is told: the call carries the token by itself.
+        assertEquals(listOf<String?>(null), customerService.sessionTokensAtLogout)
+    }
+
+    @Test
+    fun `signOut - WHEN customerLogout fails THEN the device is signed out and the Bag empty anyway`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+        customerService.logoutFailure = GraphNetworkException.NetworkException(code = 1000, message = "offline")
+
+        subject.signOut()
+
+        assertSignedOut()
+        assertNull(sessionStore.session)
+        assertEquals(1, bag.clearBagCalls)
+    }
+
+    @Test
+    fun `signOut - WHEN signed out THEN a relaunch is still signed out`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+        subject.signOut()
+
+        val relaunched = repository()
+
+        relaunched.getSession().test {
+            assertEquals(CustomerSession.SignedOut, awaitItem())
+        }
+        assertNull(relaunched.customerToken())
+    }
+
+    // Run from the Account screen's scope: leaving the screen cancels the caller.
+    @Test
+    fun `signOut - WHEN the caller is cancelled part-way THEN the sign-out still finishes`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+        val clearAnswer = CompletableDeferred<Unit>()
+        sessionStore.clearGate = clearAnswer
+
+        val signOut = launch { subject.signOut() }
+        runCurrent()
+        signOut.cancel()
+        clearAnswer.complete(Unit)
+        signOut.join()
+
+        assertNull(sessionStore.session)
+        assertEquals(1, bag.clearBagCalls)
+        assertEquals(listOf(TOKEN), customerService.logoutTokens)
+        assertNull(repository().customerToken())
+    }
+
+    @Test
+    fun `signOut - WHILE customerLogout is in flight THEN a new sign-in doesn't wait for it`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+        val logoutAnswer = CompletableDeferred<Unit>()
+        customerService.logoutGate = logoutAnswer
+
+        val signOut = launch { subject.signOut() }
+        runCurrent()
+
+        assertEquals(RepositoryResult.Success(Unit), subject.signInWithPassword(email = EMAIL, password = PASSWORD))
+        logoutAnswer.complete(Unit)
+        signOut.join()
+        assertEquals(TOKEN, subject.customerToken())
+    }
+
+    @Test
+    fun `signInWithPassword - WHEN me fails THEN ends the session it started on the BFF`() = runTest {
+        customerService.meFailure = GraphNetworkException.ServerException(code = 500, message = "boom")
+
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+        assertEquals(listOf(TOKEN), customerService.logoutTokens)
+        assertEquals(0, bag.clearBagCalls)
+    }
+
+    @Test
+    fun `signOut - WHEN already signed out THEN does nothing`() = runTest {
+        subject.signOut()
+
+        assertEquals(emptyList(), customerService.logoutTokens)
+        assertEquals(0, bag.clearBagCalls)
+    }
+
     private suspend fun assertSignedOut() {
         subject.getSession().test {
             assertEquals(CustomerSession.SignedOut, awaitItem())
@@ -290,10 +392,38 @@ internal class CustomerSessionRepositoryImplTest {
             writeFailure?.let { throw it }
             this.session = session
         }
+
+        // When set, deleting the session waits on it.
+        var clearGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun clearSession() {
+            clearGate?.await()
+            session = null
+        }
     }
 
-    /** Records the token each `me` was sent with. */
+    /** Only Sign out's clearing is used here. */
+    private class FakeBag : BagRepository {
+        var clearBagCalls = 0
+
+        override suspend fun clearBag() {
+            clearBagCalls++
+        }
+
+        override fun getBag(): Flow<RepositoryResult<Bag>> = error("Not used")
+
+        override suspend fun refreshBag(): RepositoryResult<Bag> = error("Not used")
+
+        override suspend fun addToBag(variantId: String, productId: String?, quantity: Int): RepositoryResult<Bag> =
+            error("Not used")
+
+        override suspend fun removeFromBag(lineId: String): RepositoryResult<Bag> = error("Not used")
+    }
+
+    /** Records the token each `me` and `customerLogout` was sent with. */
     private class FakeCustomerService : CustomerService {
+        lateinit var tokenSource: CustomerSessionRepositoryImpl
+
         var loginMethod = CustomerLoginMethod.PASSWORD
         var loginMethodFailure: Throwable? = null
         var loginMethodCalls = 0
@@ -326,6 +456,20 @@ internal class CustomerSessionRepositoryImplTest {
             meTokens += token
             meGate?.await()
             return meFailure?.let { Result.failure(it) } ?: Result.success(me)
+        }
+
+        var logoutFailure: Throwable? = null
+        val logoutTokens = mutableListOf<String>()
+        val sessionTokensAtLogout = mutableListOf<String?>()
+
+        // When set, `customerLogout` answers once it completes.
+        var logoutGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun logout(token: String): Result<Boolean> {
+            logoutTokens += token
+            sessionTokensAtLogout += tokenSource.customerToken()
+            logoutGate?.await()
+            return logoutFailure?.let { Result.failure(it) } ?: Result.success(true)
         }
     }
 

@@ -135,6 +135,48 @@ internal class BagRepositoryImplTest {
     }
 
     @Test
+    fun `clearBag - forgets the Cart id and getBag emits the empty Bag at once`() = runTest {
+        cartSession.cartId = "cart-1"
+        cartService.cart = cart(id = "cart-1", line(id = "line-1", variantId = "v1"))
+
+        subject.getBag().test {
+            assertEquals(listOf("line-1"), assertIs<RepositoryResult.Success<Bag>>(awaitItem()).data.lines.map { it.id })
+
+            subject.clearBag()
+
+            assertEquals(RepositoryResult.Success(Bag.EMPTY), awaitItem())
+        }
+        assertEquals(null, cartSession.cartId)
+    }
+
+    @Test
+    fun `clearBag - WHEN the device has no Cart THEN the next add creates one`() = runTest {
+        cartSession.cartId = "cart-1"
+        subject.clearBag()
+        cartService.cart = cart(id = "cart-new", line(id = "line-1", variantId = "v1"))
+
+        subject.addToBag(variantId = "v1", productId = null, quantity = 1)
+
+        assertEquals(1, cartService.createCartCalls)
+        assertEquals("cart-new", cartSession.cartId)
+    }
+
+    @Test
+    fun `clearBag - WHEN the Cart id can't be deleted THEN the old Cart still doesn't come back`() = runTest {
+        cartSession.cartId = "cart-1"
+        cartSession.clearFailure = IllegalStateException("disk full")
+        cartService.cart = cart(id = "cart-new", line(id = "line-1", variantId = "v1"))
+
+        subject.clearBag()
+
+        assertEquals(RepositoryResult.Success(Bag.EMPTY), subject.refreshBag())
+        assertEquals(0, cartService.getCartCalls)
+        subject.addToBag(variantId = "v1", productId = null, quantity = 1)
+        assertEquals(1, cartService.createCartCalls)
+        assertEquals(emptyList(), cartService.addToCartIds)
+    }
+
+    @Test
     fun `refreshBag - WHEN the fetch fails THEN getBag emits the error`() = runTest {
         cartSession.cartId = "cart-1"
         cartService.failure = GraphNetworkException.NetworkException(code = 1000, message = "offline")
@@ -178,11 +220,17 @@ internal class BagRepositoryImplTest {
 
     private class FakeCartSession : CartSessionDataSource {
         var cartId: String? = null
+        var clearFailure: Throwable? = null
 
         override suspend fun getCartId(): String? = cartId
 
         override suspend fun setCartId(cartId: String) {
             this.cartId = cartId
+        }
+
+        override suspend fun clearCartId() {
+            clearFailure?.let { throw it }
+            cartId = null
         }
     }
 

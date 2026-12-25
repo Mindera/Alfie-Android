@@ -20,4 +20,11 @@ interface CustomerSessionRepository {
      * it stays signed out; the error carries the BFF's code, such as `ERR_INVALID_CREDENTIALS`.
      */
     suspend fun signInWithPassword(email: String, password: String): RepositoryResult<Unit>
+
+    /**
+     * Signs out at once: the token is deleted, the Bag emptied and the session signed out, then the BFF is
+     * told with `customerLogout`. The device is signed out whatever the BFF answers, or if it can't be
+     * reached, and finishes even if the caller is cancelled. The Wishlist is kept.
+     */
+    suspend fun signOut()
 }
