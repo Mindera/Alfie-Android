@@ -7,6 +7,8 @@ import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
 import com.mindera.alfie.network.extension.unwrap
 import com.mindera.alfie.network.graphql.GraphService
+import com.mindera.alfie.network.interceptor.sensitive
+import com.mindera.alfie.network.interceptor.withCustomerToken
 import javax.inject.Inject
 
 internal class CustomerServiceImpl @Inject constructor(
@@ -20,8 +22,11 @@ internal class CustomerServiceImpl @Inject constructor(
         email: String,
         password: String
     ): Result<CustomerLoginWithPasswordMutation.CustomerLoginWithPassword> =
-        mutate(CustomerLoginWithPasswordMutation(email = email, password = password)).unwrap()
+        // The request carries the password and the response the token.
+        mutate(CustomerLoginWithPasswordMutation(email = email, password = password)).sensitive().unwrap()
             .map { it.customerLoginWithPassword }
 
-    override suspend fun getMe(): Result<MeQuery.Me> = query(MeQuery()).unwrap().map { it.me }
+    // The response is the Customer's email and name.
+    override suspend fun getMe(token: String): Result<MeQuery.Me> =
+        query(MeQuery()).withCustomerToken(token).sensitive().unwrap().map { it.me }
 }

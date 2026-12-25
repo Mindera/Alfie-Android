@@ -7,6 +7,7 @@ import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
 import com.mindera.alfie.network.exception.GraphNetworkException
 import com.mindera.alfie.network.extension.unwrap
+import com.mindera.alfie.network.interceptor.withCustomerToken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -25,7 +26,8 @@ internal class CustomerSessionIntegrationTest : BffIntegrationTest() {
         assertEquals(CustomerLoginMethod.PASSWORD, method)
     }
 
-    // Journey 2: the sign-in, then `me` in its own operation, sent with the customer token.
+    // Journey 2: the sign-in, then `me` in its own operation, sent with the customer token as the session
+    // sends it (withCustomerToken); then a later call, sent with the session's token.
     @Test
     fun passwordSignIn_asTheDefaultCustomer_meGreetsThemByFirstName() {
         assumeCustomersCanSignIn()
@@ -38,10 +40,14 @@ internal class CustomerSessionIntegrationTest : BffIntegrationTest() {
         assertTrue(session.token.isNotBlank(), "Sign-in should return a token")
         assertTrue(session.expiresAt.isNotBlank(), "Sign-in should return when the token expires")
 
-        val me = withBff(customerToken = session.token) { client -> client.query(MeQuery()).unwrap().getOrThrow().me }
+        val me = withBff { client -> client.query(MeQuery()).withCustomerToken(session.token).unwrap().getOrThrow().me }
 
         assertEquals(SeedAnchors.Customers.Default.firstName, me.firstName)
         assertEquals(SeedAnchors.Customers.Default.email, me.email)
+
+        val later = withBff(customerToken = session.token) { client -> client.query(MeQuery()).unwrap().getOrThrow().me }
+
+        assertEquals(SeedAnchors.Customers.Default.email, later.email)
     }
 
     // Journey 3: the app shows "Email or password is incorrect" for this code (SignInViewModelTest).

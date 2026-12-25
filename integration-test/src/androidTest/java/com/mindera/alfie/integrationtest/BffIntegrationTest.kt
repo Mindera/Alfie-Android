@@ -2,6 +2,8 @@ package com.mindera.alfie.integrationtest
 
 import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.Query
+import com.mindera.alfie.core.environment.model.BffApiKey
+import com.mindera.alfie.network.graphql.bffHttp
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -42,14 +44,13 @@ internal abstract class BffIntegrationTest {
 
     /**
      * Builds a real client, runs [block] in a blocking coroutine, and always closes the client. The client
-     * sends [customerToken] when given, else the API key, as the app does signed in and signed out.
+     * has the app's HTTP setup ([bffHttp]), so its credentials come from the app's own interceptor: it
+     * sends [customerToken], the session's token, when given, else the API key.
      */
     protected fun <T> withBff(customerToken: String? = null, block: suspend (ApolloClient) -> T): T {
         val client = ApolloClient.Builder()
             .serverUrl(BFF_URL)
-            .apply { (customerToken?.let { "Bearer $it" } ?: authorization())?.let { addHttpHeader(AUTHORIZATION_HEADER, it) } }
-            // As the app's client: a rejected response's body still carries the BFF's error code.
-            .httpExposeErrorBody(true)
+            .bffHttp(apiKey = BffApiKey(BuildConfig.BFF_API_KEY), customerToken = { customerToken })
             .build()
         return try {
             runBlocking { block(client) }

@@ -13,6 +13,6 @@ internal interface CustomerService {
         password: String
     ): Result<CustomerLoginWithPasswordMutation.CustomerLoginWithPassword>
 
-    /** Sent with the customer token, so the session must hand it to the client before calling this. */
-    suspend fun getMe(): Result<MeQuery.Me>
+    /** Sent with [token], so it works before the session holds it. */
+    suspend fun getMe(token: String): Result<MeQuery.Me>
 }
