@@ -1,42 +1,50 @@
 package com.mindera.alfie.feature.account
 
 import app.cash.turbine.test
+import com.mindera.alfie.core.commons.dispatcher.DispatcherProvider
 import com.mindera.alfie.core.test.CoroutineExtension
 import com.mindera.alfie.feature.account.factory.AccountUIFactory
 import com.mindera.alfie.feature.account.model.AccountEvent
 import com.mindera.alfie.feature.account.model.AccountUIState
 import com.mindera.alfie.feature.uievent.UIEvent
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.impl.annotations.RelaxedMockK
-import io.mockk.junit5.MockKExtension
+import com.mindera.alfie.repository.customer.CustomerSession
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import kotlin.test.assertEquals
 
-@ExtendWith(MockKExtension::class, CoroutineExtension::class)
+@ExtendWith(CoroutineExtension::class)
 class AccountViewModelTest {
 
-    @RelaxedMockK
-    private lateinit var accountUIFactory: AccountUIFactory
+    private val customerSession = FakeCustomerSessionRepository()
 
-    private lateinit var subject: AccountViewModel
+    private val dispatcherProvider = mockk<DispatcherProvider> {
+        every { default() } returns Dispatchers.Unconfined
+    }
 
     @Test
-    fun `WHEN viewmodel initializes THEN accountUI should be built via factory`() = runTest {
-        coEvery { accountUIFactory() } returns accountUILoaded
-        val expected = AccountUIState.Loaded(accountUILoaded)
-
+    fun `WHEN signed out THEN the Account tab offers Sign in`() = runTest {
         val subject = setupViewModel()
 
-        coVerify { accountUIFactory() }
+        subject.state.test {
+            assertEquals(AccountUIState.Loaded(signedOutAccountUI), expectMostRecentItem())
+        }
+    }
+
+    @Test
+    fun `WHEN the Shopper signs in THEN the Account tab greets the Customer and offers Sign out`() = runTest {
+        val subject = setupViewModel()
 
         subject.state.test {
-            val result = awaitItem()
-            assertEquals(expected, result)
+            assertEquals(AccountUIState.Loaded(signedOutAccountUI), expectMostRecentItem())
+
+            customerSession.session.value = CustomerSession.SignedIn(displayName = "Casey")
+
+            assertEquals(AccountUIState.Loaded(signedInAccountUI(name = "Casey")), awaitItem())
         }
     }
 
@@ -55,7 +63,8 @@ class AccountViewModelTest {
     }
 
     private fun setupViewModel() = AccountViewModel(
-        accountUIFactory = accountUIFactory,
+        accountUIFactory = AccountUIFactory(dispatcher = dispatcherProvider),
+        customerSessionRepository = customerSession,
         uiEventEmitterDelegate = UIEventEmitterDelegate()
     )
 }

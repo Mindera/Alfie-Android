@@ -28,12 +28,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow.Companion.Ellipsis
@@ -64,7 +67,9 @@ fun TextField(
     trailingIconData: TextFieldIconData? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default.copy(capitalization = KeyboardCapitalization.Sentences),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    // What autofill may fill in, such as an email address or a password.
+    contentType: ContentType? = null
 ) {
     val theme = LocalTheme.current
     val c = theme.primitive.colors
@@ -150,7 +155,8 @@ fun TextField(
             trailingIconColor = trailingIconColor.value,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            visualTransformation = visualTransformation
+            visualTransformation = visualTransformation,
+            contentType = contentType
         )
 
         // D2/D4: render SupportTextRow only when a support component is provided; no reserved space
@@ -212,7 +218,8 @@ private fun TextField(
     trailingIconColor: Color,
     keyboardOptions: KeyboardOptions,
     keyboardActions: KeyboardActions,
-    visualTransformation: VisualTransformation
+    visualTransformation: VisualTransformation,
+    contentType: ContentType?
 ) {
     val theme = LocalTheme.current
     val focusRequester by remember { mutableStateOf(FocusRequester()) }
@@ -225,6 +232,7 @@ private fun TextField(
             // Height derived from body.medium line-height (24dp) + 2×spacing8; kept as literal with comment above
             .heightIn(min = TEXT_FIELD_MINIMUM_HEIGHT_DP.dp)
             .focusRequester(focusRequester)
+            .then(if (contentType != null) Modifier.semantics { this.contentType = contentType } else Modifier)
             .onFocusChanged { focusState ->
                 onFocusChange(focusState.isFocused)
             }

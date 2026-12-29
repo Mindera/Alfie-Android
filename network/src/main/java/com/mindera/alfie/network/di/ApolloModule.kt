@@ -1,14 +1,16 @@
 package com.mindera.alfie.network.di
 
 import com.apollographql.apollo.ApolloClient
-import com.apollographql.apollo.network.http.LoggingInterceptor
-import com.apollographql.apollo.network.http.LoggingInterceptor.Level.BODY
 import com.apollographql.apollo.network.okHttpClient
 import com.mindera.alfie.core.environment.EnvironmentManager
 import com.mindera.alfie.debug.interceptor.DebugInterceptors
-import com.mindera.alfie.network.interceptor.AuthorizationInterceptor
+import com.mindera.alfie.network.graphql.bffHttp
+import com.mindera.alfie.network.interceptor.CustomerTokenSource
 import com.mindera.alfie.network.interceptor.NetworkStatusInterceptor
 import com.mindera.alfie.network.interceptor.RetryApolloInterceptor
+import com.mindera.alfie.network.interceptor.StripSensitiveMark
+import com.mindera.alfie.network.interceptor.skippingSensitiveCalls
+import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -36,10 +38,12 @@ internal object ApolloModule {
         .readTimeout(READ_TIMEOUT.toJavaDuration())
         .writeTimeout(WRITE_TIMEOUT.toJavaDuration())
         .apply {
+            // Chucker stores what it sees, and release builds include it: it never sees a sensitive call.
             debugInterceptors().forEach {
-                addInterceptor(it)
+                addInterceptor(it.skippingSensitiveCalls())
             }
         }
+        .addInterceptor(StripSensitiveMark)
         .build()
 
     @Provides
@@ -48,21 +52,19 @@ internal object ApolloModule {
         environmentManager: EnvironmentManager,
         okHttpClient: OkHttpClient,
         networkStatusInterceptor: NetworkStatusInterceptor,
-        retryInterceptor: RetryApolloInterceptor
+        retryInterceptor: RetryApolloInterceptor,
+        // Lazy: the customer session behind it sends its own calls through this client.
+        customerTokenSource: Lazy<CustomerTokenSource>
     ): ApolloClient {
         val environment = runBlocking { environmentManager.current() }
         return ApolloClient.Builder()
             .serverUrl(environment.graphQLUrl)
             .okHttpClient(okHttpClient)
-            // Logging comes first, so it logs each request before the API key is added to it.
-            .addHttpInterceptor(LoggingInterceptor(level = BODY))
-            // Built here, not injected like the interceptors below: its key belongs to the environment
-            // read above, which is only known when the client is built.
-            .addHttpInterceptor(AuthorizationInterceptor(apiKey = environment.apiKey))
+            // Built here, not injected: its key belongs to the environment read above, which is only known
+            // when the client is built.
+            .bffHttp(apiKey = environment.apiKey, customerToken = { customerTokenSource.get().customerToken() })
             .addInterceptor(networkStatusInterceptor)
             .addInterceptor(retryInterceptor)
-            // A rejected BFF response's body still carries `extensions.code`: ResponseExt reads and closes it.
-            .httpExposeErrorBody(true)
             .build()
     }
 }

@@ -1,5 +1,5 @@
 // GENERATED — do not edit. Produced by scripts/generate_seed/generate_seed_anchors.py
-// Source: src/mock/fixtures/seed-anchors.json in Mindera/Alfie-BFF @ ae14229525b0d4fa6afbeb4464426c55018bec5a
+// Source: src/mock/fixtures/seed-anchors.json in Mindera/Alfie-BFF @ 45fd881ba3a2fa7af80720f95b6bb0948554aead
 // Regenerate when a test needs an anchor the BFF has added: see the README's "Seed anchors".
 // Leaf names are exactly the BFF's, as listed in its `docs/mock-platform.md`; groups are PascalCase.
 
@@ -47,6 +47,7 @@ object SeedAnchors {
         const val many = "shirt"
         const val few = "dress"
         const val none = "zzz-no-results"
+        const val keywords = "shirt"
     }
 
     object Barcode {
@@ -79,5 +80,40 @@ object SeedAnchors {
     object Timestamps {
         const val defaultProductCreatedAt = "2025-03-03T09:30:00Z"
         const val defaultProductUpdatedAt = "2026-02-10T10:30:00Z"
+    }
+
+    object Customers {
+        const val password = "mock-password"
+        object Default {
+            const val id = "mock-customer-default"
+            const val email = "customer@mock.invalid"
+            const val firstName = "Casey"
+            const val lastName = "Customer"
+        }
+        object Expired {
+            const val id = "mock-customer-expired"
+            const val email = "expired@mock.invalid"
+            const val firstName = "Eli"
+            const val lastName = "Expired"
+        }
+    }
+
+    object Swatches {
+        object HexOnly {
+            const val productSlug = "essential-crew-neck-tee"
+            const val color = "Black"
+        }
+        object HexAndImage {
+            const val productSlug = "essential-crew-neck-tee"
+            const val color = "Grey Marl"
+        }
+        object ImageOnly {
+            const val productSlug = "northwind-flannel-check-shirt"
+            const val color = "Red Check"
+        }
+        object None {
+            const val productSlug = "northwind-selvedge-jeans"
+            const val color = "Raw Indigo"
+        }
     }
 }

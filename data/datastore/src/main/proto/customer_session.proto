@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+option java_package = "com.mindera.alfie.data.datastore";
+option java_multiple_files = true;
+
+// The signed-in Customer's session. Stored encrypted: see CustomerSessionProtoSerializer.
+message CustomerSessionProto {
+
+    // Empty when signed out.
+    string token = 1;
+
+    // When the session, and so the token, ends. ISO 8601 UTC, as the BFF sent it.
+    string expires_at = 2;
+
+    // The Customer's first name, or their email when they have none.
+    string display_name = 3;
+
+    // The GraphQL URL of the BFF that issued the token. Another BFF doesn't know it.
+    string bff_url = 4;
+}

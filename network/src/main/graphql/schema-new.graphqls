@@ -26,7 +26,7 @@ The `Boolean` scalar type represents `true` or `false`.
 scalar Boolean
 
 type Cart {
-  checkoutUrl: String
+  checkoutUrl: String @deprecated(reason: "Use the prepareCheckout mutation.")
 
   createdAt: String
 
@@ -45,6 +45,11 @@ type Cart {
   totals: CartTotals!
 
   updatedAt: String
+
+  """
+  What `createCart`, `addToCart` or `updateCart` changed beyond what was asked, e.g. a quantity reduced to stock (AF-193). Always empty on `cart` reads, and when nothing was adjusted. BigCommerce rejects an over-stock request instead of reducing it, so it never warns.
+  """
+  warnings: [CartWarning!]!
 }
 
 type CartExternalReferences {
@@ -54,6 +59,11 @@ type CartExternalReferences {
 }
 
 type CartItem {
+  """
+  Whether the line can be bought at `quantity`, checked when the cart was read. A display hint only: nothing is reserved, checkout stays the source of truth, and the app must not block checkout on it. Null when the platform can't tell; no platform invents a value.
+  """
+  availability: CartItemAvailability
+
   id: ID!
 
   image: Image
@@ -64,7 +74,7 @@ type CartItem {
 
   price: Money!
 
-  productId: String
+  productId: String!
 
   quantity: Int!
 
@@ -73,6 +83,26 @@ type CartItem {
   slug: String
 
   variantId: String
+}
+
+"""
+Whether a cart line can be bought at its quantity, when the cart was read (AF-159).
+"""
+enum CartItemAvailability {
+  """
+  Can be bought at this quantity. Backorder and untracked stock count.
+  """
+  AVAILABLE
+
+  """
+  Some, but not all, of the quantity can be bought.
+  """
+  INSUFFICIENT_QUANTITY
+
+  """
+  None can be bought: sold out or removed from sale.
+  """
+  UNAVAILABLE
 }
 
 input CartLineInput {
@@ -99,10 +129,72 @@ type CartTotals {
   subtotal: Money!
 }
 
+"""
+The mutation succeeded, but the platform changed what was asked. Not an error: the returned cart is the cart as it now is.
+"""
+type CartWarning {
+  """
+  Branch on this, not on `message`.
+  """
+  code: CartWarningCode!
+
+  """
+  `CartItem.id` of the affected line, when known. Its `quantity` is what was applied.
+  """
+  lineId: ID
+
+  """
+  Fallback text. Shopify's is localised; SCAYLE's is written by the BFF.
+  """
+  message: String!
+}
+
+"""
+Why a cart mutation changed what was asked (AF-193).
+"""
+enum CartWarningCode {
+  """
+  Fewer units are in stock than were asked for, so the line holds what is available. The line's `quantity` is the quantity applied.
+  """
+  QUANTITY_REDUCED_TO_STOCK
+}
+
 type CategoryPriceRange {
   maxVariantPrice: Money!
 
   minVariantPrice: Money!
+}
+
+"""
+What Alfie-Web's checkout page needs to mount the platform's checkout component (AF-73).
+"""
+type CheckoutEmbed {
+  """
+  The JWT's `exp`.
+  """
+  expiresAt: DateTime!
+
+  """
+  The component's `jwt` attribute.
+  """
+  jwt: String!
+
+  """
+  For the component's sign-in setup. Not a secret.
+  """
+  oauthClientId: String!
+
+  """
+  The component's script, for this shop.
+  """
+  scriptUrl: String!
+}
+
+"""
+Open `url` in a web view or Checkout Kit. It may be single-use: call `prepareCheckout` again every time checkout opens, and never cache it.
+"""
+type CheckoutRedirect {
+  url: String!
 }
 
 input CreateCartInput {
@@ -111,12 +203,59 @@ input CreateCartInput {
   lines: [CartLineInput!]
 }
 
+"""
+How the channel logs a customer in: through the platform's hosted login page, or with an email and password sent to the BFF.
+"""
+enum CustomerLoginMethod {
+  HOSTED
+
+  PASSWORD
+}
+
+"""
+Open `url` in the in-app browser. The platform redirects back with `code` and `state`; pass both to `customerLoginComplete`.
+"""
+type CustomerLoginStart {
+  """
+  Single use, valid for ten minutes.
+  """
+  state: String!
+
+  url: String!
+}
+
+"""
+Send `token` as `Authorization: Bearer <token>` while logged in. It works until `expiresAt`, when the session ends; then log in again.
+"""
+type CustomerSessionToken {
+  """
+  When the session, and so the token, ends. ISO 8601 UTC.
+  """
+  expiresAt: String!
+
+  token: String!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
 type Dimensions {
   height: Float
 
   length: Float
 
   width: Float
+}
+
+input ExchangeGuestCheckoutCodeInput {
+  cartId: ID!
+
+  """
+  The authorization code the checkout component gives after a guest signs in.
+  """
+  code: String!
 }
 
 type Facet {
@@ -145,6 +284,17 @@ type FacetValue {
 The `Float` scalar type represents signed double-precision fractional values as specified by [IEEE 754](https://en.wikipedia.org/wiki/IEEE_floating_point).
 """
 scalar Float
+
+"""
+A signed-in guest: hand `accessToken` and the fresh `embed` to the checkout component (AF-73).
+"""
+type GuestCheckout {
+  accessToken: String!
+
+  accessTokenExpiresAt: DateTime!
+
+  embed: CheckoutEmbed!
+}
 
 """
 The `ID` scalar type represents a unique identifier, often used to refetch an object or as key for a cache. The ID type appears in a JSON response as a String; however, it is not intended to be human-readable. When expected as an input type, any string (such as `"4"`) or integer (such as `4`) input value will be accepted as an ID.
@@ -221,13 +371,102 @@ type MoneyRange {
 }
 
 type Mutation {
+  """
+  Fails with `extensions.code` `INVALID_CART_ID` when the id can never name a cart on this platform, or `CART_NOT_FOUND` when the platform has no such cart. Either way the id is dead: drop it, and the next add creates a cart. SCAYLE and the mock never answer `CART_NOT_FOUND`: an unknown well-formed id is an empty cart. See docs/cart.md.
+  """
   addToCart(input: AddToCartInput!): Cart!
 
   createCart(input: CreateCartInput!): Cart!
 
+  """
+  Finishes a hosted login with the `code` and `state` from the redirect.
+  """
+  customerLoginComplete(code: String!, state: String!): CustomerSessionToken!
+
+  """
+  Only for platforms whose customerLoginMethod is HOSTED.
+  """
+  customerLoginStart: CustomerLoginStart!
+
+  """
+  Only for platforms whose customerLoginMethod is PASSWORD.
+  """
+  customerLoginWithPassword("The cart filled as a guest, to keep it after login. An unknown id is ignored." cartId: String, email: String!, password: String!): CustomerSessionToken!
+
+  """
+  Ends the session in the BFF and at the platform. The token stops working at once.
+  """
+  customerLogout: Boolean!
+
+  """
+  A new token for the same session; never past its end.
+  """
+  customerSessionRefresh: CustomerSessionToken!
+
+  """
+  For a server-to-server caller, with the shopper's IP in X-Shopper-IP and user agent in X-Shopper-User-Agent; the checkout page itself calls the BFF's own REST route instead. BAD_REQUEST on a platform with no checkout page. BAD_REQUEST for a bad, expired or used code means the shopper signs in again.
+  """
+  exchangeGuestCheckoutCode(input: ExchangeGuestCheckoutCodeInput!): GuestCheckout!
+
+  """
+  Hands the cart off to the platform's checkout. Call it every time checkout opens. An empty cart is BAD_REQUEST; see docs/checkout.md for the errors on each platform.
+  """
+  prepareCheckout(input: PrepareCheckoutInput!): PrepareCheckoutResult!
+
+  """
+  For a server-to-server caller of the checkout page's data; the checkout page itself calls the BFF's own REST route instead. BAD_REQUEST on a platform with no checkout page. Fails like prepareCheckout for an empty or unknown cart.
+  """
+  prepareCheckoutEmbed(cartId: ID!): CheckoutEmbed!
+
+  """
+  Fails with `extensions.code` `INVALID_CART_ID` when the id can never name a cart on this platform, or `CART_NOT_FOUND` when the platform has no such cart. Either way the id is dead: drop it, and the next add creates a cart. SCAYLE and the mock never answer `CART_NOT_FOUND`: an unknown well-formed id is an empty cart. See docs/cart.md.
+  """
   removeFromCart(cartId: String!, lineId: String!): Cart!
 
+  """
+  Fails with `extensions.code` `INVALID_CART_ID` when the id can never name a cart on this platform, or `CART_NOT_FOUND` when the platform has no such cart. Either way the id is dead: drop it, and the next add creates a cart. SCAYLE and the mock never answer `CART_NOT_FOUND`: an unknown well-formed id is an empty cart. See docs/cart.md.
+  """
   updateCart(input: UpdateCartInput!): Cart!
+}
+
+type OmniCustomer {
+  addresses: [OmniCustomerAddress!]!
+
+  email: String!
+
+  firstName: String
+
+  id: ID!
+
+  lastName: String
+
+  phone: String
+}
+
+type OmniCustomerAddress {
+  city: String!
+
+  company: String
+
+  """
+  ISO 3166-1 alpha-2 country code.
+  """
+  country: String!
+
+  id: ID
+
+  line1: String
+
+  line2: String
+
+  phone: String
+
+  postalCode: String
+
+  """
+  State, province or region.
+  """
+  region: String
 }
 
 type OmniProduct {
@@ -293,6 +532,15 @@ type PageInfo {
   startCursor: String
 }
 
+input PrepareCheckoutInput {
+  cartId: ID!
+}
+
+"""
+More members will be added. Handle a `__typename` you do not know, for example by showing an error.
+"""
+union PrepareCheckoutResult = CheckoutRedirect
+
 input ProductFilterInput {
   brandNames: [String!]
 
@@ -311,7 +559,7 @@ input ProductFilterInput {
 
 type ProductListResponse {
   """
-  Facets available for this result set, narrowed by active filters. Excludes price — use categoryPriceRange for price bounds. Empty when the platform provides no facets.
+  Facets available for this result set, narrowed by active filters. Excludes price — use categoryPriceRange (productList) or searchPriceRange (searchProducts) for price bounds. Empty when the platform provides no facets.
   """
   filters: [Facet!]!
 
@@ -325,7 +573,24 @@ type ProductListResponse {
 type ProductOption {
   name: String!
 
+  """
+  values, in the same order, each with its swatch.
+  """
+  optionValues: [ProductOptionValue!]!
+
   values: [String!]!
+}
+
+type ProductOptionValue {
+  """
+  As in ProductOption.values and VariantOption.value.
+  """
+  name: String!
+
+  """
+  Null when the platform has neither a hex nor an image for this value: show the name alone.
+  """
+  swatch: Swatch
 }
 
 enum ProductSortEnum {
@@ -386,11 +651,22 @@ type ProductVariant {
 }
 
 type Query {
+  """
+  Fails with `extensions.code` `INVALID_CART_ID` when the id can never name a cart on this platform, or `CART_NOT_FOUND` when the platform has no such cart. Either way the id is dead: drop it, and the next add creates a cart. SCAYLE and the mock never answer `CART_NOT_FOUND`: an unknown well-formed id is an empty cart. See docs/cart.md.
+  """
   cart(cartId: String!): Cart!
 
-  cartCheckoutUrl(cartId: String!): String!
-
   categoryPriceRange(collectionHandle: String!): CategoryPriceRange
+
+  """
+  Which login to show: HOSTED (customerLoginStart) or PASSWORD (customerLoginWithPassword).
+  """
+  customerLoginMethod: CustomerLoginMethod!
+
+  """
+  The logged-in customer. Needs a customer session token.
+  """
+  me: OmniCustomer!
 
   menu(handle: String! = "main-menu"): Menu!
 
@@ -401,6 +677,11 @@ type Query {
   productList(after: String, collectionHandle: String!, filters: ProductFilterInput, limit: Int! = 25, sort: ProductSortEnum! = NEWEST): ProductListResponse!
 
   relatedProducts(handle: String!, limit: Int! = 8): [OmniProduct!]!
+
+  """
+  Approximate price bounds for the search term, ignoring active filters; null when nothing matches. minVariantPrice is the cheapest result's lowest price. maxVariantPrice is the highest price of the result the platform sorts dearest, which can be below the true maximum when a product's variants differ in price.
+  """
+  searchPriceRange(searchTerm: String!): CategoryPriceRange
 
   searchProducts(after: String, filters: ProductFilterInput, limit: Int! = 10, searchTerm: String!, sort: ProductSortEnum! = NEWEST): ProductListResponse!
 
@@ -457,6 +738,21 @@ type SuggestionProduct {
   price: Money
 
   slug: String!
+}
+
+"""
+How to draw an option value, as set on the platform. Either field may be null on its own; the BFF never derives one.
+"""
+type Swatch {
+  """
+  One colour, "#rrggbb". Null when the platform has none, or has several (a multi-tone value: see image).
+  """
+  hex: String
+
+  """
+  An image for a value one colour cannot show: a print, pattern or multi-tone finish.
+  """
+  image: Image
 }
 
 input UpdateCartInput {

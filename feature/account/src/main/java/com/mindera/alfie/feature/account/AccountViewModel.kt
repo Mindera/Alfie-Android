@@ -10,16 +10,18 @@ import com.mindera.alfie.feature.account.model.AccountUIState.Loaded
 import com.mindera.alfie.feature.account.model.AccountUIState.Loading
 import com.mindera.alfie.feature.uievent.UIEventEmitter
 import com.mindera.alfie.feature.uievent.UIEventEmitterDelegate
+import com.mindera.alfie.repository.customer.CustomerSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 internal class AccountViewModel @Inject constructor(
     private val accountUIFactory: AccountUIFactory,
+    private val customerSessionRepository: CustomerSessionRepository,
     uiEventEmitterDelegate: UIEventEmitterDelegate
 ) : ViewModel(), UIEventEmitter by uiEventEmitterDelegate {
 
@@ -27,7 +29,7 @@ internal class AccountViewModel @Inject constructor(
     val state = _state.asStateFlow()
 
     init {
-        loadAccount()
+        collectSession()
     }
 
     fun handleEvent(event: AccountEvent) {
@@ -36,12 +38,12 @@ internal class AccountViewModel @Inject constructor(
         }
     }
 
-    private fun loadAccount() {
-        viewModelScope.launch(Dispatchers.Default) {
-            _state.value = Loading
-
-            val accountUI = accountUIFactory()
-            _state.value = Loaded(accountUI = accountUI)
+    // Rebuilds the menu whenever the Shopper signs in or out.
+    private fun collectSession() {
+        viewModelScope.launch {
+            customerSessionRepository.getSession().collectLatest { session ->
+                _state.value = Loaded(accountUI = accountUIFactory(session))
+            }
         }
     }
 

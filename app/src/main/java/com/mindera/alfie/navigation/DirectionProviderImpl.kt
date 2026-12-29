@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import com.mindera.alfie.core.navigation.DirectionProvider
 import com.mindera.alfie.core.navigation.Screen
 import com.mindera.alfie.feature.account.destinations.AccountScreenDestination
+import com.mindera.alfie.feature.account.destinations.SignInScreenDestination
 import com.mindera.alfie.feature.bag.destinations.BagScreenDestination
 import com.mindera.alfie.feature.debug.destinations.DebugScreenDestination
 import com.mindera.alfie.feature.home.destinations.HomeScreenDestination
@@ -30,6 +31,7 @@ class DirectionProviderImpl @Inject constructor() : DirectionProvider {
         is Screen.ProductList -> ProductListScreenDestination(screen.args)
         is Screen.Scanner -> ScannerScreenDestination
         is Screen.Shop -> ShopScreenDestination(screen.args)
+        is Screen.SignIn -> SignInScreenDestination
         is Screen.WebView -> WebViewScreenDestination(screen.args)
         is Screen.Wishlist -> WishlistScreenDestination(screen.args)
     }

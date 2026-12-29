@@ -29,6 +29,8 @@ sealed interface Screen {
 
     data class Shop(val args: ShopNavArgs) : Screen
 
+    data object SignIn : Screen
+
     data class WebView(val args: WebViewNavArgs) : Screen
 
     data class Wishlist(val args: WishlistNavArgs) : Screen

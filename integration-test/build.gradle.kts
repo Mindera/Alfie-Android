@@ -41,6 +41,8 @@ dependencies {
     // (com.mindera.alfie.graphql.bff.*) against a locally-running BFF. Apollo runtime + OkHttp
     // come transitively from :network's `api(libs.apollo)`.
     androidTestImplementation(project(ProjectModule.network))
+    // BffApiKey, for the app's own HTTP setup (bffHttp).
+    androidTestImplementation(project(ProjectModule.coreEnvironment))
     androidTestImplementation(project(ProjectModule.coreTestSeed))
     androidTestImplementation(libs.test.runner)
 }
