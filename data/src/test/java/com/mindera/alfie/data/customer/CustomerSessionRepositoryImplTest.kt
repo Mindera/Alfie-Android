@@ -44,7 +44,7 @@ internal class CustomerSessionRepositoryImplTest {
     private val environmentManager = mockk<EnvironmentManager> {
         coEvery { current() } answers { Environment.Dev(graphQLUrl = bffUrl, webUrl = "", apiKey = BffApiKey.None) }
     }
-    private val bag = FakeBag()
+    private val bag = FakeBag(sessionStore)
     private val subject = repository()
 
     // The BFF client asks the session for the token on every call, as the real one does.
@@ -282,6 +282,8 @@ internal class CustomerSessionRepositoryImplTest {
         assertNull(subject.customerToken())
         assertNull(sessionStore.session)
         assertEquals(1, bag.clearBagCalls)
+        // The Cart id goes first: a kill part-way can't leave a signed-out device with the Customer's Cart.
+        assertEquals(TOKEN, bag.storedTokenAtClear)
         assertEquals(listOf(TOKEN), customerService.logoutTokens)
         // Already signed out on the device when the BFF is told: the call carries the token by itself.
         assertEquals(listOf<String?>(null), customerService.sessionTokensAtLogout)
@@ -402,12 +404,13 @@ internal class CustomerSessionRepositoryImplTest {
         }
     }
 
-    /** Only Sign out's clearing is used here. */
-    private class FakeBag : BagRepository {
+    private class FakeBag(private val sessionStore: FakeSessionStore) : BagRepository {
         var clearBagCalls = 0
+        var storedTokenAtClear: String? = null
 
         override suspend fun clearBag() {
             clearBagCalls++
+            storedTokenAtClear = sessionStore.session?.token
         }
 
         override fun getBag(): Flow<RepositoryResult<Bag>> = error("Not used")

@@ -177,6 +177,33 @@ internal class BagRepositoryImplTest {
     }
 
     @Test
+    fun `clearBag - WHEN the Cart id can't be deleted and the next Cart gets the same id THEN the Bag shows it`() = runTest {
+        cartSession.cartId = "cart-1"
+        cartSession.clearFailure = IllegalStateException("disk full")
+        subject.clearBag()
+        cartService.cart = cart(id = "cart-1", line(id = "line-1", variantId = "v1"))
+
+        subject.addToBag(variantId = "v1", productId = null, quantity = 1)
+
+        assertEquals(listOf("line-1"), assertIs<RepositoryResult.Success<Bag>>(subject.refreshBag()).data.lines.map { it.id })
+        subject.addToBag(variantId = "v1", productId = null, quantity = 1)
+        assertEquals(1, cartService.createCartCalls)
+        assertEquals(listOf("cart-1"), cartService.addToCartIds)
+    }
+
+    @Test
+    fun `clearBag - WHEN the Cart id can't be read THEN the Bag is still emptied`() = runTest {
+        cartSession.cartId = "cart-1"
+        cartSession.readFailure = IllegalStateException("Keystore")
+
+        subject.clearBag()
+
+        assertEquals(null, cartSession.cartId)
+        cartSession.readFailure = null
+        assertEquals(RepositoryResult.Success(Bag.EMPTY), subject.refreshBag())
+    }
+
+    @Test
     fun `refreshBag - WHEN the fetch fails THEN getBag emits the error`() = runTest {
         cartSession.cartId = "cart-1"
         cartService.failure = GraphNetworkException.NetworkException(code = 1000, message = "offline")
@@ -221,8 +248,12 @@ internal class BagRepositoryImplTest {
     private class FakeCartSession : CartSessionDataSource {
         var cartId: String? = null
         var clearFailure: Throwable? = null
+        var readFailure: Throwable? = null
 
-        override suspend fun getCartId(): String? = cartId
+        override suspend fun getCartId(): String? {
+            readFailure?.let { throw it }
+            return cartId
+        }
 
         override suspend fun setCartId(cartId: String) {
             this.cartId = cartId

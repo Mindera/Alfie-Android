@@ -110,8 +110,8 @@ build, in `com.mindera.alfie.graphql.bff`.
 the Customer's token. It is the app-wide signed-in or signed-out state, and runs Password sign-in:
 `customerLoginWithPassword`, then `me` in its own operation for the name the Account tab greets.
 
-Sign out, from the Account tab, acts at once: it deletes the token, empties the Bag (`BagRepository.clearBag`
-forgets the Cart id) and goes signed out, then calls `customerLogout` with the old token. The device is
+Sign out, from the Account tab, acts at once: it goes signed out, empties the Bag (`BagRepository.clearBag`
+forgets the Cart id) and then deletes the token, then calls `customerLogout` with the old token. The device is
 signed out even when that call fails, and when the Shopper leaves the screen. The Wishlist is kept.
 
 - The token, its `expiresAt`, the greeting name and the BFF that issued the token live in

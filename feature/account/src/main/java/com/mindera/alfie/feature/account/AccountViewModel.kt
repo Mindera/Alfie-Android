@@ -52,7 +52,6 @@ internal class AccountViewModel @Inject constructor(
         if (event.uiEvent == SignOutAction) signOut() else emitUIEvent(event.uiEvent)
     }
 
-    // No confirmation. The session going signed out rebuilds the menu.
     private fun signOut() {
         viewModelScope.launch { customerSessionRepository.signOut() }
     }

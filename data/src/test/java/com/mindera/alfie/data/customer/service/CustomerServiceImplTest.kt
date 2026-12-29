@@ -11,17 +11,22 @@ import okio.Buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
-/** The calls that carry a token of their own, through the app's HTTP setup with the session signed out. */
+/**
+ * The calls that carry a password or a token, through the app's HTTP setup with the session signed out:
+ * each sends its own token, and none reaches the log.
+ */
 internal class CustomerServiceImplTest {
 
     private val engine = RecordingEngine()
+    private val log = mutableListOf<String>()
 
     // Signed out: without a token of its own, a call would send the API key.
     private val client = ApolloClient.Builder()
         .serverUrl("http://10.0.2.2:4000/graphql")
         .httpEngine(engine)
-        .bffHttp(apiKey = BffApiKey(API_KEY), customerToken = { null }, log = {})
+        .bffHttp(apiKey = BffApiKey(API_KEY), customerToken = { null }, log = { log += it })
         .build()
 
     private val subject = CustomerServiceImpl(client)
@@ -36,6 +41,7 @@ internal class CustomerServiceImplTest {
         subject.logout(TOKEN)
 
         assertEquals(listOf<String?>("Bearer $TOKEN"), engine.authorizations)
+        assertEquals(emptyList(), log)
     }
 
     @Test
@@ -45,6 +51,26 @@ internal class CustomerServiceImplTest {
         subject.getMe(TOKEN)
 
         assertEquals(listOf<String?>("Bearer $TOKEN"), engine.authorizations)
+        assertEquals(emptyList(), log)
+    }
+
+    @Test
+    fun `loginWithPassword - nothing reaches the log`() = runTest {
+        engine.body = """{"data":{"customerLoginWithPassword":{"token":"$TOKEN","expiresAt":"2027-01-01T00:00:00Z"}}}"""
+
+        subject.loginWithPassword(email = "customer@mock.invalid", password = "hunter2")
+
+        assertEquals(emptyList(), log)
+    }
+
+    // Control: the log the tests above check is wired, so an empty one means the call was skipped.
+    @Test
+    fun `getLoginMethod - is logged`() = runTest {
+        engine.body = """{"data":{"customerLoginMethod":"PASSWORD"}}"""
+
+        subject.getLoginMethod()
+
+        assertTrue(log.isNotEmpty())
     }
 
     private class RecordingEngine : HttpEngine {

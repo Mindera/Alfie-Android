@@ -114,9 +114,11 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
     // session is signed out until then either way.
     private suspend fun forgetSession() {
         session.value = Loaded(null)
+        // The Cart id before the token, so a kill in between can't leave a signed-out device with the
+        // Customer's Cart.
+        bagRepository.clearBag()
         attempt { sessionStore.clearSession() }
             .onFailure { Timber.e(it, "Couldn't delete the customer session") }
-        bagRepository.clearBag()
     }
 
     private suspend fun signIn(stored: StoredCustomerSession) {
