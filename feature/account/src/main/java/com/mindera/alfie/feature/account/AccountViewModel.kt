@@ -3,6 +3,7 @@ package com.mindera.alfie.feature.account
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mindera.alfie.feature.account.factory.AccountUIFactory
+import com.mindera.alfie.feature.account.factory.SignOutAction
 import com.mindera.alfie.feature.account.model.AccountEvent
 import com.mindera.alfie.feature.account.model.AccountEvent.OpenEntry
 import com.mindera.alfie.feature.account.model.AccountUIState
@@ -48,6 +49,10 @@ internal class AccountViewModel @Inject constructor(
     }
 
     private fun openAccountEntry(event: OpenEntry) {
-        emitUIEvent(event.uiEvent)
+        if (event.uiEvent == SignOutAction) signOut() else emitUIEvent(event.uiEvent)
+    }
+
+    private fun signOut() {
+        viewModelScope.launch { customerSessionRepository.signOut() }
     }
 }

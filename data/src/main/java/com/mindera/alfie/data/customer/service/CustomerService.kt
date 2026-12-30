@@ -15,4 +15,7 @@ internal interface CustomerService {
 
     /** Sent with [token], so it works before the session holds it. */
     suspend fun getMe(token: String): Result<MeQuery.Me>
+
+    /** Sent with [token], not the session's: the session has dropped it by then. */
+    suspend fun logout(token: String): Result<Boolean>
 }

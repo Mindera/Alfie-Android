@@ -7,4 +7,6 @@ interface CustomerSessionDataSource {
     suspend fun getSession(): StoredCustomerSession?
 
     suspend fun setSession(session: StoredCustomerSession)
+
+    suspend fun clearSession()
 }

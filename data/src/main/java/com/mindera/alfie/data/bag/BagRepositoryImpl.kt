@@ -39,12 +39,16 @@ internal class BagRepositoryImpl @Inject constructor(
     // Null until the Bag is first known.
     private val bag = MutableStateFlow<RepositoryResult<Bag>?>(null)
 
+    // True when clearBag couldn't delete the stored Cart id: the old Cart stays gone this session, until
+    // a new Cart's id is stored.
+    private var storedCartIdIsStale = false
+
     override fun getBag(): Flow<RepositoryResult<Bag>> = bag
         .onStart { if (bag.value == null) refreshBag() }
         .filterNotNull()
 
     override suspend fun refreshBag(): RepositoryResult<Bag> = mutex.withLock {
-        val cartId = cartSession.getCartId()
+        val cartId = cartId()
         val result = if (cartId == null) {
             RepositoryResult.Success(Bag.EMPTY)
         } else {
@@ -66,7 +70,7 @@ internal class BagRepositoryImpl @Inject constructor(
                 quantity = Optional.present(quantity)
             )
         )
-        val cartId = cartSession.getCartId()
+        val cartId = cartId()
         val cart = if (cartId == null) {
             // The first add creates the Cart with its line, in one round-trip.
             cartService.createCart(lines).onSuccess { created -> storeCartId(created.id) }
@@ -77,15 +81,27 @@ internal class BagRepositoryImpl @Inject constructor(
     }
 
     override suspend fun removeFromBag(lineId: String): RepositoryResult<Bag> = mutex.withLock {
-        val cartId = cartSession.getCartId()
+        val cartId = cartId()
             ?: return@withLock RepositoryResult.Error(ErrorResult(type = ErrorType.RESOURCE_NOT_FOUND))
         cartService.removeFromCart(cartId = cartId, lineId = lineId).toBag().replaceBagOnSuccess()
     }
+
+    // A Cart id that can't be cleared comes back at the next launch, so the failure is logged; the
+    // Bag is empty for this session either way.
+    override suspend fun clearBag() = mutex.withLock {
+        bag.value = RepositoryResult.Success(Bag.EMPTY)
+        storedCartIdIsStale = runCatching { cartSession.clearCartId() }
+            .onFailure { Timber.e(it, "Couldn't clear the Cart id") }
+            .isFailure
+    }
+
+    private suspend fun cartId(): String? = if (storedCartIdIsStale) null else cartSession.getCartId()
 
     // A Cart the device can't remember is still a valid Cart for this session, so a failed write
     // of its id is logged rather than failing the add. The next launch starts a new Cart.
     private suspend fun storeCartId(cartId: String) {
         runCatching { cartSession.setCartId(cartId) }
+            .onSuccess { storedCartIdIsStale = false }
             .onFailure { Timber.e(it, "Couldn't store the Cart id") }
     }
 
