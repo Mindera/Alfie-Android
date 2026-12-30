@@ -4,6 +4,7 @@ import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.Query
 import com.mindera.alfie.core.environment.model.BffApiKey
 import com.mindera.alfie.network.graphql.bffHttp
+import com.mindera.alfie.network.interceptor.SignInExpiryListener
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -45,12 +46,21 @@ internal abstract class BffIntegrationTest {
     /**
      * Builds a real client, runs [block] in a blocking coroutine, and always closes the client. The client
      * has the app's HTTP setup ([bffHttp]), so its credentials come from the app's own interceptor: it
-     * sends [customerToken], the session's token, when given, else the API key.
+     * sends [customerToken], the session's token, when given, else the API key, and reports a refused
+     * customer token to [signInExpiry].
      */
-    protected fun <T> withBff(customerToken: String? = null, block: suspend (ApolloClient) -> T): T {
+    protected fun <T> withBff(
+        customerToken: String? = null,
+        signInExpiry: SignInExpiryListener = SignInExpiryListener {},
+        block: suspend (ApolloClient) -> T
+    ): T {
         val client = ApolloClient.Builder()
             .serverUrl(BFF_URL)
-            .bffHttp(apiKey = BffApiKey(BuildConfig.BFF_API_KEY), customerToken = { customerToken })
+            .bffHttp(
+                apiKey = BffApiKey(BuildConfig.BFF_API_KEY),
+                customerToken = { customerToken },
+                signInExpiry = signInExpiry
+            )
             .build()
         return try {
             runBlocking { block(client) }
@@ -89,6 +99,18 @@ internal abstract class BffIntegrationTest {
             BuildConfig.BFF_API_KEY.isNotBlank(),
             "No BFF API key configured, so no Customer can sign in — skipping. See the README's integration tests."
         )
+    }
+
+    /** Sends a request to one of the Mock BFF's own routes, such as an Injected fault's switch. */
+    protected fun mockControl(method: String, path: String) {
+        val request = Request.Builder()
+            .url(BFF_URL.removeSuffix("/graphql") + path)
+            .apply { authorization()?.let { header(AUTHORIZATION_HEADER, it) } }
+            .method(method, if (method == "GET") null else ByteArray(0).toRequestBody())
+            .build()
+        OkHttpClient().newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "$method $path answered ${response.code}" }
+        }
     }
 
     private fun authorization(): String? = BuildConfig.BFF_API_KEY.takeIf { it.isNotBlank() }?.let { "Bearer $it" }

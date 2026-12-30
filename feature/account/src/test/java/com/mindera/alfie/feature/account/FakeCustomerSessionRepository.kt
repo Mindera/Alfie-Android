@@ -7,6 +7,7 @@ import com.mindera.alfie.repository.result.ErrorResult
 import com.mindera.alfie.repository.result.RepositoryResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A customer session that signs in whoever it's told to, or fails as it's told to. */
@@ -26,6 +27,10 @@ internal class FakeCustomerSessionRepository : CustomerSessionRepository {
     var signInGate: CompletableDeferred<Unit>? = null
 
     override fun getSession(): Flow<CustomerSession> = session
+
+    val signInExpiries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    override fun getSignInExpiries(): Flow<Unit> = signInExpiries
 
     override suspend fun getSignInMethod(): RepositoryResult<SignInMethod> {
         signInMethodCalls++

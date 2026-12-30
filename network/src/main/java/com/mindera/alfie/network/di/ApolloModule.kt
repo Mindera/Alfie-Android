@@ -8,6 +8,7 @@ import com.mindera.alfie.network.graphql.bffHttp
 import com.mindera.alfie.network.interceptor.CustomerTokenSource
 import com.mindera.alfie.network.interceptor.NetworkStatusInterceptor
 import com.mindera.alfie.network.interceptor.RetryApolloInterceptor
+import com.mindera.alfie.network.interceptor.SignInExpiryListener
 import com.mindera.alfie.network.interceptor.StripSensitiveMark
 import com.mindera.alfie.network.interceptor.skippingSensitiveCalls
 import dagger.Lazy
@@ -53,8 +54,9 @@ internal object ApolloModule {
         okHttpClient: OkHttpClient,
         networkStatusInterceptor: NetworkStatusInterceptor,
         retryInterceptor: RetryApolloInterceptor,
-        // Lazy: the customer session behind it sends its own calls through this client.
-        customerTokenSource: Lazy<CustomerTokenSource>
+        // Lazy, both: the customer session behind them sends its own calls through this client.
+        customerTokenSource: Lazy<CustomerTokenSource>,
+        signInExpiryListener: Lazy<SignInExpiryListener>
     ): ApolloClient {
         val environment = runBlocking { environmentManager.current() }
         return ApolloClient.Builder()
@@ -62,7 +64,11 @@ internal object ApolloModule {
             .okHttpClient(okHttpClient)
             // Built here, not injected: its key belongs to the environment read above, which is only known
             // when the client is built.
-            .bffHttp(apiKey = environment.apiKey, customerToken = { customerTokenSource.get().customerToken() })
+            .bffHttp(
+                apiKey = environment.apiKey,
+                customerToken = { customerTokenSource.get().customerToken() },
+                signInExpiry = { signInExpiryListener.get().signInExpired(it) }
+            )
             .addInterceptor(networkStatusInterceptor)
             .addInterceptor(retryInterceptor)
             .build()

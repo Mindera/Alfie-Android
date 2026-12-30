@@ -43,6 +43,7 @@ import com.mindera.alfie.designsystem.component.topbar.TopBar
 import com.mindera.alfie.designsystem.component.topbar.TopBarState
 import com.mindera.alfie.designsystem.component.topbar.TopBarTitle
 import com.mindera.alfie.designsystem.component.topbar.rememberTopBarState
+import com.mindera.alfie.feature.account.expiry.SignInExpiryMessage
 import com.mindera.alfie.feature.home.destinations.HomeScreenDestination
 import com.mindera.alfie.feature.search.SearchOverlay
 import com.mindera.alfie.feature.webview.destinations.WebViewScreenDestination
@@ -126,6 +127,12 @@ fun AppNavigation(
             }
         }
     }
+
+    // App-wide, so it shows on whatever screen the Shopper is on when their sign-in ends.
+    SignInExpiryMessage(
+        snackbarHostState = snackbarHostState,
+        onSignIn = { navController.navigate(directionProvider.fromScreen(Screen.SignIn)) }
+    )
 
     ModalBottomSheetLayout(
         bottomSheetNavigator = bottomSheetNavigator,

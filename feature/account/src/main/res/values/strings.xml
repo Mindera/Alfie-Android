@@ -18,6 +18,7 @@
     <string name="sign_in_password_placeholder">Your password</string>
     <string name="sign_in_button">Sign in</string>
     <string name="sign_in_error_invalid_credentials">Email or password is incorrect</string>
+    <string name="sign_in_expired_message">Your sign-in has expired</string>
     <!-- TODO(ALFMOB-613, Hosted sign-in): replace with the platform's sign-in page. -->
     <string name="sign_in_hosted_unavailable">Sign-in isn\'t available on this store yet</string>
 </resources>

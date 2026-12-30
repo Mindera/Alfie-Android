@@ -26,7 +26,7 @@ internal class AuthorizationInterceptorTest {
     // Null while signed out.
     private var customerToken: String? = null
 
-    private val subject = AuthorizationInterceptor(apiKey = BffApiKey(API_KEY), customerToken = { customerToken })
+    private val subject = AuthorizationInterceptor(apiKey = BffApiKey(API_KEY), customerToken = { customerToken }, signInExpiry = {})
 
     private val sent = slot<HttpRequest>()
 
@@ -60,7 +60,7 @@ internal class AuthorizationInterceptorTest {
 
     @Test
     fun `WHEN signed in with no API key configured THEN the request still carries the customer token`() = runTest {
-        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { CUSTOMER_TOKEN }).intercept(request(), chain)
+        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { CUSTOMER_TOKEN }, signInExpiry = {}).intercept(request(), chain)
 
         assertEquals(listOf("Bearer $CUSTOMER_TOKEN"), sent.captured.headerValues(AUTHORIZATION))
     }
@@ -88,7 +88,7 @@ internal class AuthorizationInterceptorTest {
     // A build with no key configured still reaches a BFF started with AUTH_DISABLED=true.
     @Test
     fun `WHEN signed out with no API key configured THEN the request carries no Authorization header`() = runTest {
-        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { null }).intercept(request(), chain)
+        AuthorizationInterceptor(apiKey = BffApiKey.None, customerToken = { null }, signInExpiry = {}).intercept(request(), chain)
 
         assertEquals(emptyList(), sent.captured.headerValues(AUTHORIZATION))
     }

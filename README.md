@@ -114,12 +114,24 @@ Sign out, from the Account tab, acts at once: it goes signed out, empties the Ba
 forgets the Cart id) and then deletes the token, then calls `customerLogout` with the old token. The device is
 signed out even when that call fails, and when the Shopper leaves the screen. The Wishlist is kept.
 
+Sign-in expiry, when the sign-in ends without the Shopper signing out, clears what Sign out clears, without
+`customerLogout`, and shows "Your sign-in has expired" with a Sign in action (`SignInExpiryMessage`, on every
+screen). Sign-in never opens by itself, and the failed call is not replayed. It runs when:
+
+- a call sent with a customer token gets a 401 carrying `UNAUTHENTICATED`, `ERR_UNAUTHENTICATED` or
+  `ERR_SESSION_EXPIRED`: `AuthorizationInterceptor` reports the token (`SignInExpiryListener`), and the session
+  acts only if it is still its token. A 401 on a call sent with the API key, a 500, a timeout or a network
+  error keeps the Shopper signed in;
+- the token passes its `expiresAt` while the app runs: it is not sent.
+
+A session found expired at launch is deleted, with the Cart id, and the app starts signed out with no message.
+
 - The token, its `expiresAt`, the greeting name and the BFF that issued the token live in
   `customer_session.pb`, a DataStore file encrypted with an AES-GCM key kept in the Android Keystore. It
   is excluded from backups and device transfer (`app/src/main/res/xml`), because the key never leaves
   the device.
-- A stored session past its `expiresAt`, or issued by another BFF (after switching environment in the
-  debug menu), counts as signed out.
+- A stored session issued by another BFF (after switching environment in the debug menu) counts as signed
+  out.
 - The BFF client reads the token from the session on every call, so the Bag's cart calls send it too.
   `me` during sign-in is sent with the new token itself (`withCustomerToken`), before the session holds it.
 - Calls that carry a password or a token are marked `sensitive()`: the client's logging and Chucker
