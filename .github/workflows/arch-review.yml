@@ -1,0 +1,144 @@
+name: Architecture Review
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+
+  workflow_dispatch:
+
+concurrency:
+  group: arch-review
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_REPO: ${{ github.repository }}
+  TITLE_PREFIX: "[Architecture Review]"
+  TRUSTED_AUTHORS: "github-actions[bot] nhathoang-mindera amccall-mindera khoinguyen-mindera"
+  PLUGIN: mattpocock-skills@mattpocock
+  REQUIRED_SKILL: codebase-design
+  PRIOR_REVIEWS_DIR: .arch-review/prior-reviews
+  CLOSED_REVIEWS_KEPT: 10
+  OPEN_REVIEWS_LIMIT: 10
+  CLAUDE_CODE_VERSION: 2.1.348
+  DISABLE_AUTOUPDATER: "1"
+  RESULT_FILE: .arch-review/result.json
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: arch-review
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Save prior reviews from trusted authors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWS_QUERY: |
+            query($open: String!, $closed: String!) {
+              open: search(query: $open, type: ISSUE, first: 100) { nodes { ...review } }
+              closed: search(query: $closed, type: ISSUE, first: 100) { nodes { ...review } }
+            }
+            fragment review on Issue {
+              number title state stateReason body createdAt updatedAt closedAt
+              author { login __typename }
+              labels(first: 50) { nodes { name } }
+              comments(last: 100) { nodes { body createdAt author { login __typename } } }
+            }
+        run: |
+          mkdir -p "$PRIOR_REVIEWS_DIR"
+          scope="repo:$GH_REPO is:issue in:title \"$TITLE_PREFIX\""
+          gh api graphql \
+            -f open="$scope is:open" \
+            -f closed="$scope is:closed sort:updated-desc" \
+            -f query="$REVIEWS_QUERY" \
+            | jq --arg prefix "$TITLE_PREFIX" --arg authors "$TRUSTED_AUTHORS" --argjson closedKept "$CLOSED_REVIEWS_KEPT" '
+              ($authors | split(" ")) as $trusted
+              | def login: if .author.__typename == "Bot" then .author.login + "[bot]" else .author.login end;
+                def trusted: login as $login | $trusted | index($login) != null;
+                def fingerprint: (.body // "") | (capture("Fingerprint:\\s*`?(?<value>[^`\\n]*[^`\\s])") | .value) // null;
+              .data
+              | (.open.nodes, .closed.nodes) |= map(select((.title | startswith($prefix)) and trusted))
+              | .open.nodes + (.closed.nodes | sort_by(.closedAt) | reverse | .[:$closedKept])
+              | map(
+                  {
+                    number, title, state, stateReason,
+                    fingerprint: fingerprint,
+                    body,
+                    labels: [.labels.nodes[].name],
+                    createdAt, updatedAt, closedAt,
+                    author: login,
+                    comments: [.comments.nodes[] | select(trusted) | {author: login, body, createdAt}]
+                  }
+                )' > "$RUNNER_TEMP/prior-reviews.json"
+          jq -c '.[]' "$RUNNER_TEMP/prior-reviews.json" | while IFS= read -r review; do
+            jq . <<< "$review" > "$PRIOR_REVIEWS_DIR/$(jq .number <<< "$review").json"
+          done
+          jq 'map({number, title, state, stateReason, closedAt, fingerprint})' "$RUNNER_TEMP/prior-reviews.json" > "$PRIOR_REVIEWS_DIR/index.json"
+          echo "Kept $(jq length "$PRIOR_REVIEWS_DIR/index.json") prior reviews from trusted authors:"
+          jq -r '.[] | "#\(.number) \(.state) \(.fingerprint // "no fingerprint")"' "$PRIOR_REVIEWS_DIR/index.json"
+
+      - name: Fail when too many reviews are open
+        run: |
+          open_reviews=$(jq '[.[] | select(.state == "OPEN")] | length' "$PRIOR_REVIEWS_DIR/index.json")
+          if [ "$open_reviews" -ge "$OPEN_REVIEWS_LIMIT" ]; then
+            echo "::error::$open_reviews $TITLE_PREFIX issues are open, the limit is $OPEN_REVIEWS_LIMIT. Close some before the next review."
+            exit 1
+          fi
+          echo "$open_reviews open reviews, under the limit of $OPEN_REVIEWS_LIMIT"
+
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Add the plugin marketplace at the pinned ref
+        run: |
+          marketplace=$(jq -er '.extraKnownMarketplaces.mattpocock.source | select(.repo and .ref) | "\(.repo)@\(.ref)"' .claude/settings.json)
+          claude plugin marketplace add "$marketplace"
+
+      - name: Install the plugin
+        run: claude plugin install "$PLUGIN" --scope project --yes
+
+      - name: Verify the plugin is installed
+        run: |
+          install_path=$(claude plugin list --json | jq -er --arg id "$PLUGIN" 'first(.[] | select(.id == $id)) | .installPath')
+          echo "$PLUGIN is installed at $install_path"
+          if [ -z "$(find "$install_path" -type d -name "$REQUIRED_SKILL" -print -quit)" ]; then
+            echo "::error::$PLUGIN does not provide the $REQUIRED_SKILL skill"
+            exit 1
+          fi
+
+      - name: Run the architecture review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PROMPT: /alfie-arch-review --unattended
+          ALLOWED_TOOLS: "Read,Grep,Glob,Agent,Skill,Write,TodoWrite,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(date:*),Bash(gh issue create:*),Bash(gh issue comment:*)"
+        run: claude -p "$PROMPT" --model opus --allowedTools "$ALLOWED_TOOLS" --verbose --output-format stream-json
+
+      - name: Check the review result
+        run: |
+          if [ ! -f "$RESULT_FILE" ]; then
+            echo "::error::The review wrote no $RESULT_FILE"
+            exit 1
+          fi
+          jq . "$RESULT_FILE" || cat "$RESULT_FILE"
+          if ! jq -e '(.outcome | IN("filed", "commented", "nothing")) and (.outcome == "nothing" or .issue != null)' "$RESULT_FILE" > /dev/null; then
+            echo "::error::$RESULT_FILE needs an outcome of filed, commented or nothing, and an issue unless the outcome is nothing"
+            exit 1
+          fi

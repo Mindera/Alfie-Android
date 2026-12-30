@@ -7,7 +7,8 @@ build commands; `GLOSSARY.md` fixes the domain vocabulary.
 
 ## Agent skills
 
-Plugin setup: `README.md` §Setup → Agent skills.
+Plugin setup: `README.md` §Setup → Agent skills. This repo's own skills are in `.agents/skills/`
+(`.claude/skills` links there). `alfie-arch-review` runs weekly in `.github/workflows/arch-review.yml`.
 
 ### Issue tracker
 

@@ -238,10 +238,14 @@ fabric.properties
 !/docs/agents/
 !/Docs/adr/
 !/docs/adr/
-# .claude/ and .codegraph/ are tooling state. Only the root .claude/settings.json is
-# shared: it pins the agent-skills plugin for the team.
+# .claude/ and .codegraph/ are tooling state. Only the root .claude/settings.json and
+# .claude/skills are shared: the first pins the agent-skills plugin for the team, the
+# second links to the repo's own skills in .agents/skills/.
 **/.claude/*
 !/.claude/settings.json
+!/.claude/skills
+# Scratch state of the weekly architecture review (.github/workflows/arch-review.yml).
+.arch-review/
 .codegraph/
 .mcp.json
 
