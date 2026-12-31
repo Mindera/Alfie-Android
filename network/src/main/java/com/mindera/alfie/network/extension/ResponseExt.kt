@@ -46,14 +46,26 @@ private const val EXTENSION_STATUS = "status"
 private const val ERRORS = "errors"
 private const val EXTENSIONS = "extensions"
 
+/** The BFF's codes for a customer session that has ended, each answered with a 401. */
+internal val SESSION_ENDED_CODES = setOf("UNAUTHENTICATED", "ERR_UNAUTHENTICATED", "ERR_SESSION_EXPIRED")
+
 // The BFF answers these codes with this HTTP status (its error-http-status plugin). When a response has
 // several errors, the one whose code set the status is the one read.
-private val HTTP_STATUS_BY_BFF_CODE = mapOf(
-    "UNAUTHENTICATED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
-    "ERR_UNAUTHENTICATED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
-    "ERR_SESSION_EXPIRED" to HTTP_CLIENT_ERROR_UNAUTHORIZED.code,
-    "ERR_RATE_LIMITED" to HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code
-)
+private val HTTP_STATUS_BY_BFF_CODE =
+    SESSION_ENDED_CODES.associateWith { HTTP_CLIENT_ERROR_UNAUTHORIZED.code } +
+        ("ERR_RATE_LIMITED" to HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code)
+
+/**
+ * The `errors` of a GraphQL error response in [body], or null when the body isn't one. Doesn't close
+ * [body].
+ */
+internal fun bffErrors(body: BufferedSource): List<Map<*, *>>? = runCatching {
+    val response = AnyAdapter.fromJson(body.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
+    (response?.get(ERRORS) as? List<*>)?.filterIsInstance<Map<*, *>>()
+}.getOrNull()
+
+/** An error's `extensions.code`. */
+internal fun Map<*, *>.bffErrorCode(): String? = (this[EXTENSIONS] as? Map<*, *>)?.get(EXTENSION_CODE) as? String
 
 fun <T : Operation.Data> ApolloResponse<T>.toException(): Throwable = when {
     hasErrors().not() && exception == null && data == null -> {
@@ -121,13 +133,9 @@ private data class BffErrorExtensions(val code: String?, val status: Int?) {
          * always closed.
          */
         fun fromErrorBody(body: BufferedSource?, httpStatus: Int): BffErrorExtensions = body?.use {
-            runCatching {
-                val response = AnyAdapter.fromJson(it.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
-                val errors = (response?.get(ERRORS) as? List<*>)?.filterIsInstance<Map<*, *>>()
-                val error = errors?.explaining(httpStatus) { error -> error[EXTENSIONS] as? Map<*, *> }
-                @Suppress("UNCHECKED_CAST")
-                from(error?.get(EXTENSIONS) as? Map<String, Any?>)
-            }.getOrNull()
+            val error = bffErrors(it)?.explaining(httpStatus) { error -> error[EXTENSIONS] as? Map<*, *> }
+            @Suppress("UNCHECKED_CAST")
+            from(error?.get(EXTENSIONS) as? Map<String, Any?>)
         } ?: NONE
     }
 }

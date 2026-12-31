@@ -2,9 +2,12 @@ package com.mindera.alfie.feature.uievent
 
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomHostState
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarCustomVisuals
+import com.mindera.alfie.designsystem.component.snackbar.SnackbarExit
 import com.mindera.alfie.designsystem.component.snackbar.SnackbarTimeDuration
+import com.mindera.alfie.designsystem.component.snackbar.SnackbarType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -15,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 // Lives beside the UI event handling because that is what drives it: ShowSnackbar events land here.
@@ -91,6 +95,68 @@ class SnackbarCustomHostStateTest {
         advanceTimeBy(2)
         assertTrue(third.isCompleted)
     }
+
+    @Test
+    fun `showSnackbar - says how the snackbar left the screen`() = runTest(dispatcher) {
+        val dismissed = async { hostState.showSnackbar(toast("dismissed")) }
+        runCurrent()
+        hostState.dismissSnackbar()
+        runCurrent()
+        assertEquals(SnackbarExit.DISMISSED, dismissed.await())
+
+        val replaced = async { hostState.showSnackbar(toast("replaced")) }
+        runCurrent()
+        val timedOut = async { hostState.showSnackbar(toast("timed out")) }
+        runCurrent()
+        assertEquals(SnackbarExit.REPLACED, replaced.await())
+
+        advanceTimeBy(SnackbarTimeDuration.SHORT.milliseconds + 1)
+        assertEquals(SnackbarExit.TIMED_OUT, timedOut.await())
+    }
+
+    @Test
+    fun `showSnackbarUntilDismissed - WHEN another replaces it THEN that one shows, and it comes back after`() =
+        runTest(dispatcher) {
+            val sticky = launch { hostState.showSnackbarUntilDismissed(stickyMessage) }
+            runCurrent()
+
+            val other = launch { hostState.showSnackbar(toast("Couldn't add to bag")) }
+            runCurrent()
+            assertTrue(other.isActive)
+
+            // The other one leaves on its own, and the sticky one is back on screen to be dismissed.
+            advanceTimeBy(SnackbarTimeDuration.SHORT.milliseconds + 1)
+            assertTrue(other.isCompleted)
+            assertTrue(sticky.isActive)
+
+            hostState.dismissSnackbar()
+            runCurrent()
+            assertTrue(sticky.isCompleted)
+        }
+
+    @Test
+    fun `showSnackbarUntilDismissed - WHEN the one shown over it is dismissed THEN it comes back`() = runTest(dispatcher) {
+        val sticky = launch { hostState.showSnackbarUntilDismissed(stickyMessage) }
+        runCurrent()
+        val other = launch { hostState.showSnackbar(toast("Couldn't add to bag")) }
+        runCurrent()
+
+        hostState.dismissSnackbar()
+        runCurrent()
+        assertTrue(other.isCompleted)
+        assertTrue(sticky.isActive)
+
+        hostState.dismissSnackbar()
+        runCurrent()
+        assertTrue(sticky.isCompleted)
+    }
+
+    private val stickyMessage = SnackbarCustomVisuals.Snackbar(
+        type = SnackbarType.Info,
+        message = "Your sign-in has expired",
+        actionLabel = "Sign in",
+        timeDuration = SnackbarTimeDuration.INDEFINITE
+    )
 
     private fun toast(message: String) = SnackbarCustomVisuals.Toast(message = message)
 }

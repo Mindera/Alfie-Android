@@ -9,8 +9,19 @@ import kotlinx.coroutines.flow.Flow
  */
 interface CustomerSessionRepository {
 
-    /** Signed in or signed out. A signed-in session survives a relaunch. */
+    /**
+     * Signed in or signed out. A signed-in session survives a relaunch, until it expires: a session found
+     * expired at launch is deleted, with its Bag, and the app starts signed out.
+     */
     fun getSession(): Flow<CustomerSession>
+
+    /**
+     * One item for each Sign-in expiry: the Customer's sign-in ended without the Shopper signing out, so
+     * the session is already signed out and the Bag emptied, as on Sign out. For the app's message. Items
+     * wait until collected, and several expiries before then are one item. A session found expired at
+     * launch is not one.
+     */
+    fun getSignInExpiries(): Flow<Unit>
 
     /** The platform's Sign-in method. Asks the BFF every time: never cached. */
     suspend fun getSignInMethod(): RepositoryResult<SignInMethod>
@@ -22,8 +33,8 @@ interface CustomerSessionRepository {
     suspend fun signInWithPassword(email: String, password: String): RepositoryResult<Unit>
 
     /**
-     * Signs out at once: the token is deleted, the Bag emptied and the session signed out, then the BFF is
-     * told with `customerLogout`. The device is signed out whatever the BFF answers, or if it can't be
+     * Signs out at once: the session goes signed out, the Bag is emptied and the token deleted, then the BFF
+     * is told with `customerLogout`. The device is signed out whatever the BFF answers, or if it can't be
      * reached, and finishes even if the caller is cancelled. The Wishlist is kept.
      */
     suspend fun signOut()

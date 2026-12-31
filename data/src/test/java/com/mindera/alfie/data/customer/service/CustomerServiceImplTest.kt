@@ -26,7 +26,7 @@ internal class CustomerServiceImplTest {
     private val client = ApolloClient.Builder()
         .serverUrl("http://10.0.2.2:4000/graphql")
         .httpEngine(engine)
-        .bffHttp(apiKey = BffApiKey(API_KEY), customerToken = { null }, log = { log += it })
+        .bffHttp(apiKey = BffApiKey(API_KEY), customerToken = { null }, signInExpiry = {}, log = { log += it })
         .build()
 
     private val subject = CustomerServiceImpl(client)

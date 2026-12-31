@@ -8,6 +8,9 @@ import com.apollographql.apollo.api.http.HttpResponse
 import com.apollographql.apollo.network.http.HttpInterceptor
 import com.apollographql.apollo.network.http.HttpInterceptorChain
 import com.mindera.alfie.core.environment.model.BffApiKey
+import com.mindera.alfie.network.extension.SESSION_ENDED_CODES
+import com.mindera.alfie.network.extension.bffErrorCode
+import com.mindera.alfie.network.extension.bffErrors
 
 /**
  * Sends one credential on every BFF request, as `Authorization: Bearer <credential>`:
@@ -21,27 +24,36 @@ import com.mindera.alfie.core.environment.model.BffApiKey
  *
  * A request that already has an `Authorization` header keeps it: a request never carries two
  * credentials.
+ *
+ * A call sent with a customer token that the BFF refuses with a 401 and a session-ended code
+ * ([SESSION_ENDED_CODES]) is reported to [signInExpiry]. A 401 on a call sent with the API key never is.
  */
 internal class AuthorizationInterceptor(
     private val apiKey: BffApiKey,
-    private val customerToken: CustomerTokenSource
+    private val customerToken: CustomerTokenSource,
+    private val signInExpiry: SignInExpiryListener
 ) : HttpInterceptor {
 
     override suspend fun intercept(request: HttpRequest, chain: HttpInterceptorChain): HttpResponse {
         val hasCredential = request.headers.any { it.name.equals(AUTHORIZATION_HEADER, ignoreCase = true) }
         if (hasCredential) return chain.proceed(request)
 
-        val credential = request.executionContext[CallCustomerToken]?.token
-            ?: customerToken.customerToken()
-            ?: apiKey.takeIf { it.isConfigured }?.value
+        val token = request.executionContext[CallCustomerToken]?.token ?: customerToken.customerToken()
+        val credential = token ?: apiKey.takeIf { it.isConfigured }?.value
         if (credential == null) return chain.proceed(request)
 
-        return chain.proceed(
+        val response = chain.proceed(
             request.newBuilder()
                 .addHeader(AUTHORIZATION_HEADER, "$BEARER_PREFIX$credential")
                 .build()
         )
+        if (token != null && response.endsTheSignIn()) signInExpiry.signInExpired(token)
+        return response
     }
+
+    // Peeked, so the caller still reads the whole body for its error.
+    private fun HttpResponse.endsTheSignIn(): Boolean = statusCode == HTTP_UNAUTHORIZED &&
+        body?.peek()?.use { bffErrors(it) }.orEmpty().any { it.bffErrorCode() in SESSION_ENDED_CODES }
 }
 
 /**
@@ -66,3 +78,4 @@ private class CallCustomerToken(val token: String) : ExecutionContext.Element {
 
 private const val AUTHORIZATION_HEADER = "Authorization"
 private const val BEARER_PREFIX = "Bearer "
+private const val HTTP_UNAUTHORIZED = 401

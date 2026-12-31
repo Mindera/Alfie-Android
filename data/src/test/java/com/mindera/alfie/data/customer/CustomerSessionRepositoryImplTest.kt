@@ -20,20 +20,26 @@ import com.mindera.alfie.repository.result.RepositoryResult
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class CustomerSessionRepositoryImplTest {
 
     private val sessionStore = FakeSessionStore()
@@ -45,15 +51,20 @@ internal class CustomerSessionRepositoryImplTest {
         coEvery { current() } answers { Environment.Dev(graphQLUrl = bffUrl, webUrl = "", apiKey = BffApiKey.None) }
     }
     private val bag = FakeBag(sessionStore)
+    private val clock = MutableClock(NOW)
+
+    // Unconfined, so the work the session hands to its scope has finished when the call returns.
+    private val scope = CoroutineScope(UnconfinedTestDispatcher())
     private val subject = repository()
 
     // The BFF client asks the session for the token on every call, as the real one does.
-    private fun repository() = CustomerSessionRepositoryImpl(
+    private fun repository(scope: CoroutineScope = this.scope) = CustomerSessionRepositoryImpl(
         customerService = customerService,
         sessionStore = sessionStore,
         environmentManager = environmentManager,
-        clock = Clock.fixed(NOW, ZoneOffset.UTC),
-        bagRepository = bag
+        clock = clock,
+        bagRepository = bag,
+        scope = scope
     ).also { customerService.tokenSource = it }
 
     @Test
@@ -197,11 +208,122 @@ internal class CustomerSessionRepositoryImplTest {
     }
 
     @Test
-    fun `getSession - WHEN the stored session has expired THEN signed out, sending no customer token`() = runTest {
-        sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
+    fun `getSession - WHEN the stored session has expired at launch THEN signed out, deleted with the Cart id, nothing said`() =
+        runTest {
+            sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
 
-        assertSignedOut()
+            // Deleted on the read, before any BFF call asks for the token.
+            subject.getSession().test {
+                assertEquals(CustomerSession.SignedOut, awaitItem())
+            }
+            assertNull(sessionStore.session)
+            assertEquals(1, bag.clearBagCalls)
+            // The Cart id first, as on Sign out.
+            assertEquals(TOKEN, bag.storedTokenAtClear)
+            assertNull(subject.customerToken())
+            subject.getSignInExpiries().test { expectNoEvents() }
+        }
+
+    @Test
+    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept`() =
+        runTest {
+            sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
+            // Queued, so the deletion waits until the test lets it run.
+            val subject = repository(CoroutineScope(StandardTestDispatcher(testScheduler)))
+            subject.getSession().test { assertEquals(CustomerSession.SignedOut, awaitItem()) }
+
+            customerService.me = MeQuery.Me(email = EMAIL, firstName = "Robin")
+            subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+            runCurrent()
+
+            assertEquals("Robin", sessionStore.session?.displayName)
+            assertEquals(0, bag.clearBagCalls)
+            subject.getSession().test {
+                assertEquals(CustomerSession.SignedIn(displayName = "Robin"), awaitItem())
+            }
+        }
+
+    // The device clock can be wrong: while the app runs, the BFF decides when the token ends.
+    @Test
+    fun `customerToken - WHEN the session passes its expiresAt while the app runs THEN still signed in, token sent`() =
+        runTest {
+            sessionStore.session = stored(expiresAt = "2026-06-01T12:00:01Z")
+            assertEquals(TOKEN, subject.customerToken())
+
+            clock.instant = Instant.parse("2026-06-01T12:00:02Z")
+
+            assertEquals(TOKEN, subject.customerToken())
+            subject.getSession().test {
+                assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+            }
+            subject.getSignInExpiries().test { expectNoEvents() }
+            assertEquals(stored(expiresAt = "2026-06-01T12:00:01Z"), sessionStore.session)
+        }
+
+    @Test
+    fun `signInExpired - WHEN the BFF refuses the session's token THEN signed out, Bag emptied, token deleted, Shopper told`() =
+        runTest {
+            subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+            subject.signInExpired(TOKEN)
+
+            subject.getSignInExpiries().test { awaitItem() }
+            assertSignedOut()
+            assertNull(sessionStore.session)
+            assertEquals(1, bag.clearBagCalls)
+            // The Cart id first, as on Sign out.
+            assertEquals(TOKEN, bag.storedTokenAtClear)
+            // The BFF has already ended the session.
+            assertEquals(emptyList(), customerService.logoutTokens)
+        }
+
+    @Test
+    fun `signInExpired - WHEN several calls are refused THEN the Shopper is told once`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+        subject.signInExpired(TOKEN)
+        subject.signInExpired(TOKEN)
+
+        subject.getSignInExpiries().test {
+            awaitItem()
+            expectNoEvents()
+        }
+        assertEquals(1, bag.clearBagCalls)
     }
+
+    // A call already on its way with an older token, or customerLogout's token after Sign out.
+    @Test
+    fun `signInExpired - WHEN the BFF refuses another token THEN still signed in, nothing said`() = runTest {
+        subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+        subject.signInExpired("an-older-token")
+
+        assertEquals(TOKEN, subject.customerToken())
+        assertEquals(0, bag.clearBagCalls)
+        subject.getSignInExpiries().test { expectNoEvents() }
+    }
+
+    @Test
+    fun `signInExpired - WHEN signed out THEN nothing happens`() = runTest {
+        subject.signInExpired(TOKEN)
+
+        assertEquals(0, bag.clearBagCalls)
+        subject.getSignInExpiries().test { expectNoEvents() }
+    }
+
+    // As on iOS: the token was never stored, so there's no sign-in to end; the sign-in fails instead.
+    @Test
+    fun `signInWithPassword - WHEN the BFF refuses me's token THEN stays signed out with the sign-in error, nothing said`() =
+        runTest {
+            customerService.meRefused = "ERR_SESSION_EXPIRED"
+
+            val result = subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+
+            assertIs<RepositoryResult.Error>(result)
+            assertSignedOut()
+            assertEquals(0, bag.clearBagCalls)
+            subject.getSignInExpiries().test { expectNoEvents() }
+        }
 
     @Test
     fun `getSession - WHEN the stored session is still valid THEN signed in`() = runTest {
@@ -296,6 +418,7 @@ internal class CustomerSessionRepositoryImplTest {
 
         subject.signOut()
 
+        assertEquals(listOf(TOKEN), customerService.logoutTokens)
         assertSignedOut()
         assertNull(sessionStore.session)
         assertEquals(1, bag.clearBagCalls)
@@ -455,9 +578,16 @@ internal class CustomerSessionRepositoryImplTest {
                 ?: Result.success(CustomerLoginWithPasswordMutation.CustomerLoginWithPassword(token = TOKEN, expiresAt = EXPIRES_AT))
         }
 
+        // When set, the BFF refuses `me`'s token with this code, as the BFF client reports it.
+        var meRefused: String? = null
+
         override suspend fun getMe(token: String): Result<MeQuery.Me> {
             meTokens += token
             meGate?.await()
+            meRefused?.let { code ->
+                tokenSource.signInExpired(token)
+                return Result.failure(GraphNetworkException.UnauthorizedException(message = "Refused", extensionCode = code))
+            }
             return meFailure?.let { Result.failure(it) } ?: Result.success(me)
         }
 
@@ -474,6 +604,14 @@ internal class CustomerSessionRepositoryImplTest {
             logoutGate?.await()
             return logoutFailure?.let { Result.failure(it) } ?: Result.success(true)
         }
+    }
+
+    private class MutableClock(var instant: Instant) : Clock() {
+        override fun instant(): Instant = instant
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId?): Clock = this
     }
 
     private companion object {

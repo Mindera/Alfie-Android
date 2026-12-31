@@ -35,20 +35,18 @@ class SnackbarCustomHostState {
         timeDuration: SnackbarTimeDuration = SHORT,
         @DrawableRes icon: Int? = null,
         action: () -> Unit = {}
-    ) {
-        showSnackbar(
-            SnackbarCustomVisuals.Snackbar(
-                type = type,
-                message = message,
-                actionLabel = actionLabel,
-                withDismissAction = withDismissAction,
-                singleLine = singleLine,
-                timeDuration = timeDuration,
-                icon = icon,
-                onActionClick = action
-            )
+    ): SnackbarExit = showSnackbar(
+        SnackbarCustomVisuals.Snackbar(
+            type = type,
+            message = message,
+            actionLabel = actionLabel,
+            withDismissAction = withDismissAction,
+            singleLine = singleLine,
+            timeDuration = timeDuration,
+            icon = icon,
+            onActionClick = action
         )
-    }
+    )
 
     /**
      * Shows [visuals], replacing whatever is on screen rather than queueing behind it.
@@ -58,10 +56,12 @@ class SnackbarCustomHostState {
      * feel broken, because the display outlived the tap that dismissed it.
      *
      * Returns once this snackbar is off screen — dismissed, actioned, replaced by a newer one, or
-     * timed out, whichever comes first. It does not sit out the remaining duration after the
-     * shopper has already dealt with it.
+     * timed out, whichever comes first, and says which. It does not sit out the remaining duration
+     * after the shopper has already dealt with it.
      */
-    suspend fun showSnackbar(visuals: SnackbarCustomVisuals): Unit = withContext(Dispatchers.Main) {
+    suspend fun showSnackbar(visuals: SnackbarCustomVisuals): SnackbarExit = withContext(Dispatchers.Main) {
+        // Stays REPLACED unless the display finishes on its own.
+        var exit = SnackbarExit.REPLACED
         // Claimed before anything suspends: two callers that both read the old display and only
         // then published their own would each launch one, the earlier of which nothing could
         // cancel any more — it would hold Material's host and the later one would queue behind it.
@@ -76,11 +76,13 @@ class SnackbarCustomHostState {
             // `snackbar` completes the moment the shopper dismisses or taps the action; the
             // timeout is the other way out. Racing the two is what keeps a dealt-with snackbar
             // from holding the screen — and, before this class stopped blocking on it, the app.
-            if (visuals.timeDuration == INDEFINITE) {
+            exit = if (visuals.timeDuration == INDEFINITE) {
                 snackbar.join()
+                SnackbarExit.DISMISSED
             } else {
-                withTimeoutOrNull(visuals.timeDuration.milliseconds) { snackbar.join() }
+                val dismissed = withTimeoutOrNull(visuals.timeDuration.milliseconds) { snackbar.join() } != null
                 snackbar.cancel()
+                if (dismissed) SnackbarExit.DISMISSED else SnackbarExit.TIMED_OUT
             }
         }
         displayJob = display
@@ -88,12 +90,33 @@ class SnackbarCustomHostState {
         // A newer snackbar cancels `display`; cancelling a child is not a failure, so this caller
         // simply returns and the newer one owns the screen.
         display.join()
+        exit
+    }
+
+    /**
+     * Shows [visuals] until the shopper dismisses it or taps its action, or it times out. A newer
+     * snackbar still replaces it, so that one is seen, and [visuals] comes back once it has gone:
+     * for a message that mustn't be lost, such as an [INDEFINITE] one asking the shopper to act.
+     */
+    suspend fun showSnackbarUntilDismissed(visuals: SnackbarCustomVisuals) {
+        while (showSnackbar(visuals) == SnackbarExit.REPLACED) awaitNothingShown()
+    }
+
+    private suspend fun awaitNothingShown() = withContext(Dispatchers.Main) {
+        // Each replacement publishes its own display, so wait for whichever is current.
+        while (true) {
+            val current = displayJob?.takeUnless { it.isCompleted } ?: break
+            current.join()
+        }
     }
 
     fun dismissSnackbar() {
         hostState.currentSnackbarData?.dismiss()
     }
 }
+
+/** How a snackbar left the screen. Tapping its action dismisses it. */
+enum class SnackbarExit { DISMISSED, TIMED_OUT, REPLACED }
 
 @Composable
 fun rememberSnackbarCustomHostState() = remember { SnackbarCustomHostState() }
