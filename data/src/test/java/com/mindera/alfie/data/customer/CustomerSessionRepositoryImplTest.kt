@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -57,7 +58,7 @@ internal class CustomerSessionRepositoryImplTest {
     private val subject = repository()
 
     // The BFF client asks the session for the token on every call, as the real one does.
-    private fun repository() = CustomerSessionRepositoryImpl(
+    private fun repository(scope: CoroutineScope = this.scope) = CustomerSessionRepositoryImpl(
         customerService = customerService,
         sessionStore = sessionStore,
         environmentManager = environmentManager,
@@ -217,23 +218,46 @@ internal class CustomerSessionRepositoryImplTest {
             }
             assertNull(sessionStore.session)
             assertEquals(1, bag.clearBagCalls)
+            // The Cart id first, as on Sign out.
+            assertEquals(TOKEN, bag.storedTokenAtClear)
             assertNull(subject.customerToken())
             subject.getSignInExpiries().test { expectNoEvents() }
         }
 
     @Test
-    fun `customerToken - WHEN the session expires while the app runs THEN the token isn't sent and Sign-in expiry runs`() =
+    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept`() =
+        runTest {
+            sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
+            // Queued, so the deletion waits until the test lets it run.
+            val subject = repository(CoroutineScope(StandardTestDispatcher(testScheduler)))
+            subject.getSession().test { assertEquals(CustomerSession.SignedOut, awaitItem()) }
+
+            customerService.me = MeQuery.Me(email = EMAIL, firstName = "Robin")
+            subject.signInWithPassword(email = EMAIL, password = PASSWORD)
+            runCurrent()
+
+            assertEquals("Robin", sessionStore.session?.displayName)
+            assertEquals(0, bag.clearBagCalls)
+            subject.getSession().test {
+                assertEquals(CustomerSession.SignedIn(displayName = "Robin"), awaitItem())
+            }
+        }
+
+    // The device clock can be wrong: while the app runs, the BFF decides when the token ends.
+    @Test
+    fun `customerToken - WHEN the session passes its expiresAt while the app runs THEN still signed in, token sent`() =
         runTest {
             sessionStore.session = stored(expiresAt = "2026-06-01T12:00:01Z")
             assertEquals(TOKEN, subject.customerToken())
 
             clock.instant = Instant.parse("2026-06-01T12:00:02Z")
 
-            assertNull(subject.customerToken())
-            subject.getSignInExpiries().test { awaitItem() }
-            assertSignedOut()
-            assertNull(sessionStore.session)
-            assertEquals(1, bag.clearBagCalls)
+            assertEquals(TOKEN, subject.customerToken())
+            subject.getSession().test {
+                assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+            }
+            subject.getSignInExpiries().test { expectNoEvents() }
+            assertEquals(stored(expiresAt = "2026-06-01T12:00:01Z"), sessionStore.session)
         }
 
     @Test

@@ -34,7 +34,6 @@ internal class BffHttpTest {
     // Null while signed out.
     private var sessionToken: String? = null
 
-    // The tokens reported as Sign-in expiry.
     private val expired = mutableListOf<String>()
 
     private val client = ApolloClient.Builder()

@@ -116,13 +116,15 @@ signed out even when that call fails, and when the Shopper leaves the screen. Th
 
 Sign-in expiry, when the sign-in ends without the Shopper signing out, clears what Sign out clears, without
 `customerLogout`, and shows "Your sign-in has expired" with a Sign in action (`SignInExpiryMessage`, on every
-screen). Sign-in never opens by itself, and the failed call is not replayed. It runs when:
+screen). The message stays until the Shopper dismisses it or taps Sign in: another snackbar, such as the
+refused call's own error, shows over it and it comes back after (`showSnackbarUntilDismissed`). Sign-in never
+opens by itself, and the failed call is not replayed.
 
-- a call sent with a customer token gets a 401 carrying `UNAUTHENTICATED`, `ERR_UNAUTHENTICATED` or
-  `ERR_SESSION_EXPIRED`: `AuthorizationInterceptor` reports the token (`SignInExpiryListener`), and the session
-  acts only if it is still its token. A 401 on a call sent with the API key, a 500, a timeout or a network
-  error keeps the Shopper signed in;
-- the token passes its `expiresAt` while the app runs: it is not sent.
+It runs when a call sent with a customer token gets a 401 carrying `UNAUTHENTICATED`, `ERR_UNAUTHENTICATED` or
+`ERR_SESSION_EXPIRED`: `AuthorizationInterceptor` reports the token (`SignInExpiryListener`), and the session
+acts only if it is still its token. A 401 on a call sent with the API key, a 500, a timeout or a network error
+keeps the Shopper signed in. While the app runs, the BFF alone decides when the token ends, since the device
+clock can be wrong.
 
 A session found expired at launch is deleted, with the Cart id, and the app starts signed out with no message.
 

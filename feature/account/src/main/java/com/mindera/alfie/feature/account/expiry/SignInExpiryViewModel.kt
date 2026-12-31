@@ -11,9 +11,8 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Whether the Sign-in expiry message shows: from an expiry until it's dealt with or the Shopper signs in again. */
 @HiltViewModel
-class SignInExpiryViewModel @Inject constructor(
+internal class SignInExpiryViewModel @Inject constructor(
     customerSessionRepository: CustomerSessionRepository
 ) : ViewModel() {
 
@@ -31,7 +30,7 @@ class SignInExpiryViewModel @Inject constructor(
         }
     }
 
-    /** Dismissed, its Sign in tapped, or replaced by another message. */
+    /** Dismissed, or its Sign in tapped. */
     fun onMessageGone() {
         _isMessageShown.value = false
     }

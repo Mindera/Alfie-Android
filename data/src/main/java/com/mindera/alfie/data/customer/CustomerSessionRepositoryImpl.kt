@@ -43,9 +43,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * sign-in and the BFF client share it: it is also the client's [CustomerTokenSource], so every BFF call
  * sends the token while signed in, and its [SignInExpiryListener], told when the BFF refuses a token.
  *
- * A stored session counts as signed out when it has expired, or when another BFF issued it (the debug
- * menu can switch environment). Sign-in expiry, when the BFF refuses the token or it passes its
- * `expiresAt`, clears what Sign out clears, without `customerLogout`.
+ * A stored session counts as signed out when another BFF issued it (the debug menu can switch
+ * environment), or when it is found past its `expiresAt` at launch. Sign-in expiry, when the BFF refuses
+ * the token, clears what Sign out clears, without `customerLogout`. While the app runs, the BFF alone
+ * decides when the token ends: the device clock can be wrong.
  */
 @Singleton
 internal class CustomerSessionRepositoryImpl @Inject constructor(
@@ -66,34 +67,19 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
     // Conflated: several refused calls before the message shows are one Sign-in expiry.
     private val signInExpiries = Channel<Unit>(Channel.CONFLATED)
 
-    // The token of a session found expired at launch: the Shopper wasn't using it, so isn't told.
-    @Volatile
-    private var expiredAtLaunch: String? = null
-
     override fun getSession(): Flow<CustomerSession> = flow {
         // A failed read shows signed out until a later read succeeds.
         emit(load())
         emitAll(session.filterNotNull())
     }
-        .map { loaded ->
-            loaded.stored?.takeUnless { it.isExpired() }?.let { CustomerSession.SignedIn(it.displayName) }
-                ?: CustomerSession.SignedOut
-        }
+        .map { loaded -> loaded.stored?.let { CustomerSession.SignedIn(it.displayName) } ?: CustomerSession.SignedOut }
         .distinctUntilChanged()
 
     override fun getSignInExpiries(): Flow<Unit> = signInExpiries.receiveAsFlow()
 
-    // A token past its expiresAt is never sent: the session ends instead.
-    override suspend fun customerToken(): String? {
-        val stored = load().stored ?: return null
-        if (stored.isExpired()) {
-            endSignIn(stored.token)
-            return null
-        }
-        return stored.token
-    }
+    override suspend fun customerToken(): String? = load().stored?.token
 
-    override suspend fun signInExpired(customerToken: String) = endSignIn(customerToken)
+    override fun signInExpired(customerToken: String) = endSignIn(customerToken)
 
     override suspend fun getSignInMethod(): RepositoryResult<SignInMethod> =
         customerService.getLoginMethod().mapCatching { it.toSignInMethod() }.toRepositoryResult()
@@ -147,7 +133,7 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
             val ended = sessionMutex.withLock {
                 (load().stored?.token == token).also { isTheSession -> if (isTheSession) forgetSession() }
             }
-            if (ended && token != expiredAtLaunch) signInExpiries.trySend(Unit)
+            if (ended) signInExpiries.trySend(Unit)
         }
     }
 
@@ -181,19 +167,31 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The stored session, or null when the store can't be read. One that has already expired is kept until
-     * it is deleted, which can't happen here: the read holds the load lock, which the BFF client needs.
+     * The stored session, or null when the store can't be read. One found past its `expiresAt` is signed out
+     * at once, and deleted with its Bag after the read: the read holds the load lock, which emptying the Bag
+     * can wait for. The Shopper wasn't using it, so isn't told.
      */
     private suspend fun read(): Loaded? = attempt { sessionStore.getSession() }
         .onFailure { Timber.e(it, "Couldn't read the customer session") }
-        .map { stored -> Loaded(stored?.takeIf { it.bffUrl == environmentManager.current().graphQLUrl }) }
-        .onSuccess { loaded ->
-            loaded.stored?.takeIf { it.isExpired() }?.let { expired ->
-                expiredAtLaunch = expired.token
-                endSignIn(expired.token)
+        .map { stored -> stored?.takeIf { it.bffUrl == environmentManager.current().graphQLUrl } }
+        .map { stored ->
+            if (stored?.isExpired() == true) {
+                forgetExpiredAtLaunch()
+                Loaded(null)
+            } else {
+                Loaded(stored)
             }
         }
         .getOrNull()
+
+    // Only while still signed out: a sign-in in between has already replaced the stored session.
+    private fun forgetExpiredAtLaunch() {
+        scope.launch {
+            sessionMutex.withLock {
+                if (load().stored == null) forgetSession()
+            }
+        }
+    }
 
     private fun StoredCustomerSession.isExpired(): Boolean = try {
         !OffsetDateTime.parse(expiresAt).toInstant().isAfter(clock.instant())

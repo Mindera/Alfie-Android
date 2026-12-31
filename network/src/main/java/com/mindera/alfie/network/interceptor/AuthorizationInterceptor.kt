@@ -1,17 +1,16 @@
 package com.mindera.alfie.network.interceptor
 
 import com.apollographql.apollo.ApolloCall
-import com.apollographql.apollo.api.AnyAdapter
-import com.apollographql.apollo.api.CustomScalarAdapters
 import com.apollographql.apollo.api.ExecutionContext
 import com.apollographql.apollo.api.Operation
 import com.apollographql.apollo.api.http.HttpRequest
 import com.apollographql.apollo.api.http.HttpResponse
-import com.apollographql.apollo.api.json.jsonReader
 import com.apollographql.apollo.network.http.HttpInterceptor
 import com.apollographql.apollo.network.http.HttpInterceptorChain
 import com.mindera.alfie.core.environment.model.BffApiKey
-import okio.BufferedSource
+import com.mindera.alfie.network.extension.SESSION_ENDED_CODES
+import com.mindera.alfie.network.extension.bffErrorCode
+import com.mindera.alfie.network.extension.bffErrors
 
 /**
  * Sends one credential on every BFF request, as `Authorization: Bearer <credential>`:
@@ -26,8 +25,8 @@ import okio.BufferedSource
  * A request that already has an `Authorization` header keeps it: a request never carries two
  * credentials.
  *
- * A call sent with a customer token that the BFF refuses with a 401 and a session-ended code is reported
- * to [signInExpiry]. A 401 on a call sent with the API key never is.
+ * A call sent with a customer token that the BFF refuses with a 401 and a session-ended code
+ * ([SESSION_ENDED_CODES]) is reported to [signInExpiry]. A 401 on a call sent with the API key never is.
  */
 internal class AuthorizationInterceptor(
     private val apiKey: BffApiKey,
@@ -53,16 +52,8 @@ internal class AuthorizationInterceptor(
     }
 
     // Peeked, so the caller still reads the whole body for its error.
-    private fun HttpResponse.endsTheSignIn(): Boolean =
-        statusCode == HTTP_UNAUTHORIZED && body?.peek()?.use { errorCodes(it) }.orEmpty().any { it in SIGN_IN_ENDED_CODES }
-
-    // A body that isn't a GraphQL error response carries no codes.
-    private fun errorCodes(body: BufferedSource): List<String> = runCatching {
-        val response = AnyAdapter.fromJson(body.jsonReader(), CustomScalarAdapters.Empty) as? Map<*, *>
-        (response?.get("errors") as? List<*>).orEmpty().mapNotNull { error ->
-            ((error as? Map<*, *>)?.get("extensions") as? Map<*, *>)?.get("code") as? String
-        }
-    }.getOrDefault(emptyList())
+    private fun HttpResponse.endsTheSignIn(): Boolean = statusCode == HTTP_UNAUTHORIZED &&
+        body?.peek()?.use { bffErrors(it) }.orEmpty().any { it.bffErrorCode() in SESSION_ENDED_CODES }
 }
 
 /**
@@ -88,6 +79,3 @@ private class CallCustomerToken(val token: String) : ExecutionContext.Element {
 private const val AUTHORIZATION_HEADER = "Authorization"
 private const val BEARER_PREFIX = "Bearer "
 private const val HTTP_UNAUTHORIZED = 401
-
-// The BFF's codes for a session that has ended. Any other 401 keeps the Shopper signed in.
-private val SIGN_IN_ENDED_CODES = setOf("UNAUTHENTICATED", "ERR_UNAUTHENTICATED", "ERR_SESSION_EXPIRED")

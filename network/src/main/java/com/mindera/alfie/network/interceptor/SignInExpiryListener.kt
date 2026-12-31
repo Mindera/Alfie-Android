@@ -13,5 +13,5 @@ fun interface SignInExpiryListener {
      * The token may not be the session's: `me` during sign-in, `customerLogout` after sign-out, or a call
      * that was already on its way when the session changed.
      */
-    suspend fun signInExpired(customerToken: String)
+    fun signInExpired(customerToken: String)
 }

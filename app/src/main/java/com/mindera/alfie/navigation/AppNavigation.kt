@@ -128,7 +128,6 @@ fun AppNavigation(
         }
     }
 
-    // App-wide, so it shows on whatever screen the Shopper is on when their sign-in ends.
     SignInExpiryMessage(
         snackbarHostState = snackbarHostState,
         onSignIn = { navController.navigate(directionProvider.fromScreen(Screen.SignIn)) }
