@@ -8,7 +8,7 @@ import com.apollographql.apollo.api.http.HttpResponse
 import com.apollographql.apollo.network.http.HttpInterceptor
 import com.apollographql.apollo.network.http.HttpInterceptorChain
 import com.mindera.alfie.core.environment.model.BffApiKey
-import com.mindera.alfie.network.extension.SESSION_ENDED_CODES
+import com.mindera.alfie.network.extension.SIGN_IN_EXPIRY_CODES
 import com.mindera.alfie.network.extension.bffErrorCode
 import com.mindera.alfie.network.extension.bffErrors
 
@@ -26,7 +26,7 @@ import com.mindera.alfie.network.extension.bffErrors
  * credentials.
  *
  * A call sent with a customer token that the BFF refuses with a 401 and a session-ended code
- * ([SESSION_ENDED_CODES]) is reported to [signInExpiry]. A 401 on a call sent with the API key never is.
+ * ([SIGN_IN_EXPIRY_CODES]) is reported to [signInExpiry]. A 401 on a call sent with the API key never is.
  */
 internal class AuthorizationInterceptor(
     private val apiKey: BffApiKey,
@@ -53,7 +53,7 @@ internal class AuthorizationInterceptor(
 
     // Peeked, so the caller still reads the whole body for its error.
     private fun HttpResponse.endsTheSignIn(): Boolean = statusCode == HTTP_UNAUTHORIZED &&
-        body?.peek()?.use { bffErrors(it) }.orEmpty().any { it.bffErrorCode() in SESSION_ENDED_CODES }
+        body?.peek()?.use { bffErrors(it) }.orEmpty().any { it.bffErrorCode() in SIGN_IN_EXPIRY_CODES }
 }
 
 /**

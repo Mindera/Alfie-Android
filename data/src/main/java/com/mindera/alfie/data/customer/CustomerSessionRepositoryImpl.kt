@@ -204,11 +204,12 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
         }
         .getOrNull()
 
-    // Only while still signed out: a sign-in in between has already replaced the stored session.
+    // The Bag is the expired Customer's either way. A sign-in in between, such as Hosted sign-in finishing on
+    // a cold start, has already replaced the stored session, so only the Bag goes.
     private fun forgetExpiredAtLaunch() {
         scope.launch {
             sessionMutex.withLock {
-                if (load().stored == null) forgetSession()
+                if (load().stored == null) forgetSession() else bagRepository.clearBag()
             }
         }
     }

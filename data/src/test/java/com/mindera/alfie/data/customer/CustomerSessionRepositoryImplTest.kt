@@ -228,7 +228,7 @@ internal class CustomerSessionRepositoryImplTest {
         }
 
     @Test
-    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept`() =
+    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept, the Bag emptied`() =
         runTest {
             sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
             // Queued, so the deletion waits until the test lets it run.
@@ -240,7 +240,8 @@ internal class CustomerSessionRepositoryImplTest {
             runCurrent()
 
             assertEquals("Robin", sessionStore.session?.displayName)
-            assertEquals(0, bag.clearBagCalls)
+            // The expired Customer's Cart id isn't carried into the new session.
+            assertEquals(1, bag.clearBagCalls)
             subject.getSession().test {
                 assertEquals(CustomerSession.SignedIn(displayName = "Robin"), awaitItem())
             }
