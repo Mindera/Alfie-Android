@@ -33,6 +33,19 @@ interface CustomerSessionRepository {
     suspend fun signInWithPassword(email: String, password: String): RepositoryResult<Unit>
 
     /**
+     * Starts Hosted sign-in: the platform's page to open, an `https` link. Nothing is signed in yet; the
+     * page's callback finishes it with [completeHostedSignIn].
+     */
+    suspend fun startHostedSignIn(): RepositoryResult<HostedSignInPage>
+
+    /**
+     * Finishes Hosted sign-in with the `code` and `state` of the page's callback. As [signInWithPassword]
+     * on success. On failure it stays signed out; the error carries the BFF's code, such as
+     * `ERR_LOGIN_STATE_MISMATCH` when the sign-in can't be finished and must start again.
+     */
+    suspend fun completeHostedSignIn(code: String, state: String): RepositoryResult<Unit>
+
+    /**
      * Signs out at once: the session goes signed out, the Bag is emptied and the token deleted, then the BFF
      * is told with `customerLogout`. The device is signed out whatever the BFF answers, or if it can't be
      * reached, and finishes even if the caller is cancelled. The Wishlist is kept.

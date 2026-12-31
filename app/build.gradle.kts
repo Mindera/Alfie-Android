@@ -2,7 +2,6 @@ import com.mindera.alfie.buildconvention.BuildType.BETA
 import com.mindera.alfie.buildconvention.BuildType.DEBUG
 import com.mindera.alfie.buildconvention.BuildType.RELEASE
 import com.mindera.alfie.buildconvention.BuildType.UI_TEST
-import com.mindera.alfie.buildconvention.Environment
 import com.mindera.alfie.buildconvention.extension.betaImplementation
 import com.mindera.alfie.buildconvention.extension.uiTestImplementation
 import com.mindera.alfie.buildconvention.module.ProjectModule
@@ -22,7 +21,6 @@ android {
         versionCode = versionCodeConfig
         versionName = findProperty("versionName") as? String? ?: versionNameConfig
 
-        manifestPlaceholders["prod_host"] = Environment.Prod.webHost
         setEnvironmentsFields(project)
 
         // Only the UI test build skips the startup screen and its loaders.

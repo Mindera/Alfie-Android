@@ -1,4 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <application>
+
+        <!--
+            Hosted sign-in's callback: the verified App Link on the Web site, only on the apps' path. Web's own
+            /account/sign-in/callback, and every other page of the site, stay in the browser.
+        -->
+        <activity
+            android:name=".signin.hosted.HostedSignInCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="${sign_in_callback_host}" />
+                <data android:path="/app/sign-in/callback" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

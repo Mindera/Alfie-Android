@@ -13,11 +13,14 @@ object CustomTabsUtils {
         context: Context,
         url: String,
         shareState: Int = SHARE_STATE_OFF,
-        showTitle: Boolean = true
+        showTitle: Boolean = true,
+        ephemeral: Boolean = false
     ) {
         CustomTabsIntent.Builder()
             .setShareState(shareState)
             .setShowTitle(showTitle)
+            // Shares no cookies with the browser, where the browser supports it; others ignore it.
+            .setEphemeralBrowsingEnabled(ephemeral)
             .build()
             .launchUrl(context, Uri.parse(url))
     }

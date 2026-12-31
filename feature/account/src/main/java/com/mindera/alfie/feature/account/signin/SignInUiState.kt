@@ -4,14 +4,14 @@ import androidx.annotation.StringRes
 
 internal sealed interface SignInUiState {
 
-    /** Asking the BFF for the platform's Sign-in method. */
+    /** Asking the BFF for the platform's Sign-in method, or waiting on Hosted sign-in. */
     data object Loading : SignInUiState
 
-    /** The Sign-in method couldn't be fetched: [message] with a retry. */
-    data class MethodFailed(@StringRes val message: Int) : SignInUiState
+    /** Sign-in can't go ahead: [message] with a retry, which starts sign-in again. */
+    data class Failed(@StringRes val message: Int) : SignInUiState
 
-    // TODO(ALFMOB-613, Hosted sign-in): open the platform's page instead.
-    data object HostedUnavailable : SignInUiState
+    /** Hosted sign-in has started: the screen opens the platform's page at [url], once. */
+    data class HostedPage(val url: String) : SignInUiState
 
     /**
      * The Password sign-in form.

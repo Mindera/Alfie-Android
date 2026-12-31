@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The calls that carry a password or a token, through the app's HTTP setup with the session signed out:
+ * The calls that carry a password, a token or a Hosted sign-in's code, through the app's HTTP setup with the session signed out:
  * each sends its own token, and none reaches the log.
  */
 internal class CustomerServiceImplTest {
@@ -63,6 +63,28 @@ internal class CustomerServiceImplTest {
         assertEquals(emptyList(), log)
     }
 
+    @Test
+    fun `loginStart - sends the API key, nothing reaches the log`() = runTest {
+        engine.body = """{"data":{"customerLoginStart":{"url":"https://shopify.com/login","state":"$STATE"}}}"""
+
+        val start = subject.loginStart().getOrThrow()
+
+        assertEquals("https://shopify.com/login" to STATE, start.url to start.state)
+        assertEquals(listOf<String?>("Bearer $API_KEY"), engine.authorizations)
+        assertEquals(emptyList(), log)
+    }
+
+    @Test
+    fun `loginComplete - sends the API key, nothing reaches the log`() = runTest {
+        engine.body = """{"data":{"customerLoginComplete":{"token":"$TOKEN","expiresAt":"2027-01-01T00:00:00Z"}}}"""
+
+        val login = subject.loginComplete(code = "one-time-code", state = STATE).getOrThrow()
+
+        assertEquals(TOKEN, login.token)
+        assertEquals(listOf<String?>("Bearer $API_KEY"), engine.authorizations)
+        assertEquals(emptyList(), log)
+    }
+
     // Control: the log the tests above check is wired, so an empty one means the call was skipped.
     @Test
     fun `getLoginMethod - is logged`() = runTest {
@@ -91,5 +113,6 @@ internal class CustomerServiceImplTest {
     private companion object {
         const val API_KEY = "8f3e1c2a-test-key"
         const val TOKEN = "old-customer-token"
+        const val STATE = "hosted-state"
     }
 }

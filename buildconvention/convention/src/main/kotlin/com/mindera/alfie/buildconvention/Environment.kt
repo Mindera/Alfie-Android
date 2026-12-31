@@ -8,6 +8,13 @@ private const val GRAPHQL_SUFFIX = "GraphQL"
 private const val WEB_SUFFIX = "Web"
 private const val LOCAL_PROPERTIES = "local.properties"
 
+/**
+ * The Web site Hosted sign-in returns to, on `https://<host>/app/sign-in/callback`, for every environment as
+ * on iOS. The site's `/.well-known/assetlinks.json` verifies the App Link, and the BFF's
+ * `CUSTOMER_LOGIN_REDIRECT_URIS` must list that link for the `android` channel.
+ */
+const val SIGN_IN_CALLBACK_HOST = "alfie-web.labs.mindera.com"
+
 /** The build property that holds the Dev environment's BFF API key. */
 private const val DEV_BFF_API_KEY_PROPERTY = "ALFIE_BFF_API_KEY_DEV"
 
