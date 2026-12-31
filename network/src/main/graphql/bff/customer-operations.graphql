@@ -23,3 +23,20 @@ query Me {
 mutation CustomerLogout {
     customerLogout
 }
+
+# Hosted sign-in: the platform's page to open, and the `state` its callback must carry back.
+mutation CustomerLoginStart {
+    customerLoginStart {
+        url
+        state
+    }
+}
+
+# Finishes Hosted sign-in with the callback's `code` and `state`. Single use: a used, expired or unknown
+# `state` is ERR_LOGIN_STATE_MISMATCH.
+mutation CustomerLoginComplete($code: String!, $state: String!) {
+    customerLoginComplete(code: $code, state: $state) {
+        token
+        expiresAt
+    }
+}

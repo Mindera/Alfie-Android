@@ -2,6 +2,7 @@ package com.mindera.alfie.feature.account
 
 import com.mindera.alfie.repository.customer.CustomerSession
 import com.mindera.alfie.repository.customer.CustomerSessionRepository
+import com.mindera.alfie.repository.customer.HostedSignInPage
 import com.mindera.alfie.repository.customer.SignInMethod
 import com.mindera.alfie.repository.result.ErrorResult
 import com.mindera.alfie.repository.result.RepositoryResult
@@ -41,6 +42,26 @@ internal class FakeCustomerSessionRepository : CustomerSessionRepository {
         signInCalls += email to password
         signInGate?.await()
         signInError?.let { return RepositoryResult.Error(it) }
+        session.value = CustomerSession.SignedIn(displayName = signedInName)
+        return RepositoryResult.Success(Unit)
+    }
+
+    var hostedPage: RepositoryResult<HostedSignInPage> =
+        RepositoryResult.Success(HostedSignInPage(url = "https://shopify.com/authentication/1/oauth/authorize", state = "hosted-state"))
+    var hostedStartCalls = 0
+
+    override suspend fun startHostedSignIn(): RepositoryResult<HostedSignInPage> {
+        hostedStartCalls++
+        return hostedPage
+    }
+
+    /** Null signs in as [signedInName]. */
+    var hostedCompleteError: ErrorResult? = null
+    val hostedCompleteCalls = mutableListOf<Pair<String, String>>()
+
+    override suspend fun completeHostedSignIn(code: String, state: String): RepositoryResult<Unit> {
+        hostedCompleteCalls += code to state
+        hostedCompleteError?.let { return RepositoryResult.Error(it) }
         session.value = CustomerSession.SignedIn(displayName = signedInName)
         return RepositoryResult.Success(Unit)
     }

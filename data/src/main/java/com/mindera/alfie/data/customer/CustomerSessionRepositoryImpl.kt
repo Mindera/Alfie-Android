@@ -13,6 +13,7 @@ import com.mindera.alfie.network.interceptor.SignInExpiryListener
 import com.mindera.alfie.repository.bag.BagRepository
 import com.mindera.alfie.repository.customer.CustomerSession
 import com.mindera.alfie.repository.customer.CustomerSessionRepository
+import com.mindera.alfie.repository.customer.HostedSignInPage
 import com.mindera.alfie.repository.customer.SignInMethod
 import com.mindera.alfie.repository.result.RepositoryResult
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.net.URI
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
@@ -88,25 +90,43 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
         sessionMutex.withLock {
             val login = customerService.loginWithPassword(email = email, password = password)
                 .getOrElse { return@withLock Result.failure<Unit>(it).toRepositoryResult() }
+            startSession(token = login.token, expiresAt = login.expiresAt)
+        }
 
-            // Once the BFF has signed the Customer in, the sign-in finishes even if the Shopper leaves
-            // sign-in: they come back signed in.
-            withContext(NonCancellable) {
-                customerService.getMe(login.token)
-                    // Without `me` there's no one to greet: the sign-in fails, and ends its session on the BFF.
-                    .onFailure { logOut(login.token) }
-                    .map { me ->
-                        signIn(
-                            StoredCustomerSession(
-                                token = login.token,
-                                expiresAt = login.expiresAt,
-                                displayName = me.displayName(),
-                                bffUrl = environmentManager.current().graphQLUrl
-                            )
+    override suspend fun startHostedSignIn(): RepositoryResult<HostedSignInPage> =
+        customerService.loginStart().mapCatching { start ->
+            // The page opens in a browser: only an https page, never another app or a script.
+            check(start.url.isHttps()) { "The BFF answered a Hosted sign-in page that isn't https" }
+            HostedSignInPage(url = start.url, state = start.state)
+        }.toRepositoryResult()
+
+    override suspend fun completeHostedSignIn(code: String, state: String): RepositoryResult<Unit> =
+        sessionMutex.withLock {
+            val login = customerService.loginComplete(code = code, state = state)
+                .getOrElse { return@withLock Result.failure<Unit>(it).toRepositoryResult() }
+            startSession(token = login.token, expiresAt = login.expiresAt)
+        }
+
+    /**
+     * Once the BFF has signed the Customer in, the sign-in finishes even if the Shopper leaves sign-in: they
+     * come back signed in. Without `me` there's no one to greet: the sign-in fails, and ends its session on
+     * the BFF.
+     */
+    private suspend fun startSession(token: String, expiresAt: String): RepositoryResult<Unit> =
+        withContext(NonCancellable) {
+            customerService.getMe(token)
+                .onFailure { logOut(token) }
+                .map { me ->
+                    signIn(
+                        StoredCustomerSession(
+                            token = token,
+                            expiresAt = expiresAt,
+                            displayName = me.displayName(),
+                            bffUrl = environmentManager.current().graphQLUrl
                         )
-                    }
-                    .toRepositoryResult()
-            }
+                    )
+                }
+                .toRepositoryResult()
         }
 
     // Leaving the screen mustn't stop a sign-out half-way: the token would come back at the next launch, and
@@ -184,11 +204,12 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
         }
         .getOrNull()
 
-    // Only while still signed out: a sign-in in between has already replaced the stored session.
+    // The Bag is the expired Customer's either way. A sign-in in between, such as Hosted sign-in finishing on
+    // a cold start, has already replaced the stored session, so only the Bag goes.
     private fun forgetExpiredAtLaunch() {
         scope.launch {
             sessionMutex.withLock {
-                if (load().stored == null) forgetSession()
+                if (load().stored == null) forgetSession() else bagRepository.clearBag()
             }
         }
     }
@@ -200,6 +221,10 @@ internal class CustomerSessionRepositoryImpl @Inject constructor(
         Timber.w(exception, "The customer session's expiry isn't a date")
         false
     }
+
+    // Not a link at all is not an https one.
+    private fun String.isHttps(): Boolean = runCatching { URI(this) }.getOrNull()
+        ?.let { it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() } == true
 
     private fun MeQuery.Me.displayName(): String = firstName?.takeIf { it.isNotBlank() } ?: email
 

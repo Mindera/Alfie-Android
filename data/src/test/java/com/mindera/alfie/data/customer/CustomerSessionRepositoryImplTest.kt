@@ -7,6 +7,8 @@ import com.mindera.alfie.core.environment.model.Environment
 import com.mindera.alfie.data.customer.service.CustomerService
 import com.mindera.alfie.data.datastore.customer.CustomerSessionDataSource
 import com.mindera.alfie.data.datastore.customer.StoredCustomerSession
+import com.mindera.alfie.graphql.bff.CustomerLoginCompleteMutation
+import com.mindera.alfie.graphql.bff.CustomerLoginStartMutation
 import com.mindera.alfie.graphql.bff.CustomerLoginWithPasswordMutation
 import com.mindera.alfie.graphql.bff.MeQuery
 import com.mindera.alfie.graphql.bff.type.CustomerLoginMethod
@@ -14,6 +16,7 @@ import com.mindera.alfie.network.exception.GraphNetworkException
 import com.mindera.alfie.repository.bag.Bag
 import com.mindera.alfie.repository.bag.BagRepository
 import com.mindera.alfie.repository.customer.CustomerSession
+import com.mindera.alfie.repository.customer.HostedSignInPage
 import com.mindera.alfie.repository.customer.SignInMethod
 import com.mindera.alfie.repository.result.ErrorType
 import com.mindera.alfie.repository.result.RepositoryResult
@@ -225,7 +228,7 @@ internal class CustomerSessionRepositoryImplTest {
         }
 
     @Test
-    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept`() =
+    fun `getSession - WHEN the Shopper signs in before an expired session's deletion runs THEN the new session is kept, the Bag emptied`() =
         runTest {
             sessionStore.session = stored(expiresAt = "2026-06-01T11:59:59Z")
             // Queued, so the deletion waits until the test lets it run.
@@ -237,7 +240,8 @@ internal class CustomerSessionRepositoryImplTest {
             runCurrent()
 
             assertEquals("Robin", sessionStore.session?.displayName)
-            assertEquals(0, bag.clearBagCalls)
+            // The expired Customer's Cart id isn't carried into the new session.
+            assertEquals(1, bag.clearBagCalls)
             subject.getSession().test {
                 assertEquals(CustomerSession.SignedIn(displayName = "Robin"), awaitItem())
             }
@@ -370,6 +374,73 @@ internal class CustomerSessionRepositoryImplTest {
         assertTrue(firstRead.isCancelled)
         assertEquals(TOKEN, subject.customerToken())
     }
+
+    @Test
+    fun `startHostedSignIn - returns the platform's page and its state, and signs nothing in`() = runTest {
+        val result = subject.startHostedSignIn()
+
+        assertEquals(RepositoryResult.Success(HostedSignInPage(url = HOSTED_URL, state = STATE)), result)
+        assertSignedOut()
+    }
+
+    @Test
+    fun `startHostedSignIn - WHEN the page isn't an https link THEN fails, opening nothing`() = runTest {
+        for (url in listOf("http://shopify.com/login", "https:///login", "com.other.app:/login", "javascript:alert(1)", "not a link")) {
+            customerService.loginStartUrl = url
+
+            assertIs<RepositoryResult.Error>(subject.startHostedSignIn(), url)
+        }
+    }
+
+    @Test
+    fun `startHostedSignIn - WHEN the call fails THEN returns the error`() = runTest {
+        customerService.loginStartFailure = GraphNetworkException.NetworkException(code = 1000, message = "offline")
+
+        val result = subject.startHostedSignIn()
+
+        assertEquals(ErrorType.NETWORK, assertIs<RepositoryResult.Error>(result).errorResult.type)
+    }
+
+    @Test
+    fun `completeHostedSignIn - WHEN it succeeds THEN signed in and stored, me and later calls send the token`() = runTest {
+        val result = subject.completeHostedSignIn(code = CODE, state = STATE)
+
+        assertEquals(RepositoryResult.Success(Unit), result)
+        assertEquals(listOf(CODE to STATE), customerService.loginCompleteCalls)
+        subject.getSession().test {
+            assertEquals(CustomerSession.SignedIn(displayName = "Casey"), awaitItem())
+        }
+        assertEquals(listOf(TOKEN), customerService.meTokens)
+        assertEquals(TOKEN, subject.customerToken())
+        assertEquals(stored(), sessionStore.session)
+    }
+
+    @Test
+    fun `completeHostedSignIn - WHEN the state doesn't match THEN stays signed out with its code`() = runTest {
+        customerService.loginCompleteFailure = GraphNetworkException.BadRequestException(
+            message = "State mismatch",
+            extensionCode = LOGIN_STATE_MISMATCH
+        )
+
+        val result = subject.completeHostedSignIn(code = CODE, state = "another-state")
+
+        assertEquals(LOGIN_STATE_MISMATCH, assertIs<RepositoryResult.Error>(result).errorResult.extensionCode)
+        assertSignedOut()
+        assertEquals(emptyList(), customerService.meTokens)
+    }
+
+    @Test
+    fun `completeHostedSignIn - WHEN me fails THEN stays signed out and ends the session it started on the BFF`() =
+        runTest {
+            customerService.meFailure = GraphNetworkException.ServerException(code = 500, message = "boom")
+
+            val result = subject.completeHostedSignIn(code = CODE, state = STATE)
+
+            assertEquals(ErrorType.SERVER_ERROR, assertIs<RepositoryResult.Error>(result).errorResult.type)
+            assertSignedOut()
+            assertNull(sessionStore.session)
+            assertEquals(listOf(TOKEN), customerService.logoutTokens)
+        }
 
     @Test
     fun `getSignInMethod - asks the BFF every time`() = runTest {
@@ -578,6 +649,25 @@ internal class CustomerSessionRepositoryImplTest {
                 ?: Result.success(CustomerLoginWithPasswordMutation.CustomerLoginWithPassword(token = TOKEN, expiresAt = EXPIRES_AT))
         }
 
+        var loginStartUrl = HOSTED_URL
+        var loginStartFailure: Throwable? = null
+
+        override suspend fun loginStart(): Result<CustomerLoginStartMutation.CustomerLoginStart> =
+            loginStartFailure?.let { Result.failure(it) }
+                ?: Result.success(CustomerLoginStartMutation.CustomerLoginStart(url = loginStartUrl, state = STATE))
+
+        var loginCompleteFailure: Throwable? = null
+        val loginCompleteCalls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun loginComplete(
+            code: String,
+            state: String
+        ): Result<CustomerLoginCompleteMutation.CustomerLoginComplete> {
+            loginCompleteCalls += code to state
+            return loginCompleteFailure?.let { Result.failure(it) }
+                ?: Result.success(CustomerLoginCompleteMutation.CustomerLoginComplete(token = TOKEN, expiresAt = EXPIRES_AT))
+        }
+
         // When set, the BFF refuses `me`'s token with this code, as the BFF client reports it.
         var meRefused: String? = null
 
@@ -623,5 +713,9 @@ internal class CustomerSessionRepositoryImplTest {
         val NOW: Instant = Instant.parse("2026-06-01T12:00:00Z")
         const val INVALID_CREDENTIALS = "ERR_INVALID_CREDENTIALS"
         const val RATE_LIMITED = "ERR_RATE_LIMITED"
+        const val LOGIN_STATE_MISMATCH = "ERR_LOGIN_STATE_MISMATCH"
+        const val HOSTED_URL = "https://shopify.com/authentication/1/oauth/authorize?state=hosted-state"
+        const val STATE = "hosted-state"
+        const val CODE = "one-time-code"
     }
 }

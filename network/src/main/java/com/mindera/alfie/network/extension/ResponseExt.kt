@@ -46,13 +46,13 @@ private const val EXTENSION_STATUS = "status"
 private const val ERRORS = "errors"
 private const val EXTENSIONS = "extensions"
 
-/** The BFF's codes for a customer session that has ended, each answered with a 401. */
-internal val SESSION_ENDED_CODES = setOf("UNAUTHENTICATED", "ERR_UNAUTHENTICATED", "ERR_SESSION_EXPIRED")
+/** The BFF's codes for Sign-in expiry: the customer session has ended. Each is answered with a 401. */
+internal val SIGN_IN_EXPIRY_CODES = setOf("UNAUTHENTICATED", "ERR_UNAUTHENTICATED", "ERR_SESSION_EXPIRED")
 
 // The BFF answers these codes with this HTTP status (its error-http-status plugin). When a response has
 // several errors, the one whose code set the status is the one read.
 private val HTTP_STATUS_BY_BFF_CODE =
-    SESSION_ENDED_CODES.associateWith { HTTP_CLIENT_ERROR_UNAUTHORIZED.code } +
+    SIGN_IN_EXPIRY_CODES.associateWith { HTTP_CLIENT_ERROR_UNAUTHORIZED.code } +
         ("ERR_RATE_LIMITED" to HTTP_CLIENT_ERROR_TOO_MANY_REQUESTS.code)
 
 /**

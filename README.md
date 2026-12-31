@@ -107,8 +107,29 @@ build, in `com.mindera.alfie.graphql.bff`.
 ### Customer session
 
 `CustomerSessionRepository` (`:domain:repository`, implemented in `:data`) is the only place that knows
-the Customer's token. It is the app-wide signed-in or signed-out state, and runs Password sign-in:
-`customerLoginWithPassword`, then `me` in its own operation for the name the Account tab greets.
+the Customer's token. It is the app-wide signed-in or signed-out state, and runs both Sign-in methods,
+each followed by `me` in its own operation for the name the Account tab greets:
+
+- Password sign-in: `customerLoginWithPassword`.
+- Hosted sign-in (Shopify): `customerLoginStart` gives the platform's page, which the sign-in screen opens in
+  an ephemeral Custom Tab. The page returns on the App Link `https://alfie-web.labs.mindera.com/app/sign-in/callback`
+  (`SIGN_IN_CALLBACK_HOST`, the Web site, as on iOS), and `customerLoginComplete(code, state)` finishes it.
+
+  ```text
+  App Link → HostedSignInCallbackActivity (feature/account manifest, only that path)
+    hands code + state to HostedSignInReturns, then brings MainActivity back with CLEAR_TOP: the Custom Tab closes
+  SignInScreen resumes → SignInViewModel.onResume
+    callback with the started state → customerLoginComplete → back, signed in
+    callback with another state, or no code → "Sign-in didn't finish. Try again." (the BFF never sees it)
+    no callback → the Shopper closed the page → back, no message
+  ```
+
+  The App Link is verified by the Web site's `/.well-known/assetlinks.json`, which must list the signing
+  certificate's SHA-256 (`NEXT_PUBLIC_ANDROID_SHA256_CERT_FINGERPRINTS` on Alfie-Web). Until it does, Android
+  opens the link in the browser. For a local build, approve it by hand:
+  `adb shell pm set-app-links-user-selection --user cur --package <applicationId> true alfie-web.labs.mindera.com`.
+  The Mock BFF has no Hosted sign-in: try it against a local BFF with `PLATFORM=shopify`, whose
+  `CUSTOMER_LOGIN_REDIRECT_URIS` lists the callback for `android`.
 
 Sign out, from the Account tab, acts at once: it goes signed out, empties the Bag (`BagRepository.clearBag`
 forgets the Cart id) and then deletes the token, then calls `customerLogout` with the old token. The device is
@@ -136,7 +157,7 @@ A session found expired at launch is deleted, with the Cart id, and the app star
   out.
 - The BFF client reads the token from the session on every call, so the Bag's cart calls send it too.
   `me` during sign-in is sent with the new token itself (`withCustomerToken`), before the session holds it.
-- Calls that carry a password or a token are marked `sensitive()`: the client's logging and Chucker
+- Calls that carry a password, a token or a Hosted sign-in's code are marked `sensitive()`: the client's logging and Chucker
   skip them. Mark any new one too.
 - Sign in on the Mock BFF needs auth on: start it with `BFF_API_KEYS=<key>:android` and build with that
   key as `ALFIE_BFF_API_KEY_DEV`. With `AUTH_DISABLED=true` there is no channel, so no Customer can sign
